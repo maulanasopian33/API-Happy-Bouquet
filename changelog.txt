@@ -1,9 +1,18 @@
 LATEST UPDATES - 31 December 2026
 =================================
 
+58. PERBAIKAN SKEMA INVOICE ORDER PUBLIK
+    - Kolom `order_id` kini diubah eksplisit menjadi nullable tanpa membuat foreign key ganda; migrasi 000007 memperbaiki skema lama yang sudah tercatat migrated.
+    - API selalu mengirim `order_id: null` untuk invoice publik. Uji order publik memastikan relasi tepat ke `public_order_id`.
+
+Timestamp: 2026-12-31 06:07:00 WIB
+
+LATEST UPDATES - 31 December 2026
+=================================
+
 57. INVOICE DAN PELACAKAN ORDER MANUAL
     - Satu invoice privat kini mendukung order reguler dan publik; PDF diperbarui untuk status belum lunas, DP/sebagian, lunas, dan refund.
-    - Tracking kode ORD-... memerlukan email pelanggan yang cocok, membatasi percobaan, dan tidak mengembalikan kontak/alamat/nominal. Migrasi 000006 wajib dijalankan sebelum rilis.
+    - Tracking kode ORD-... memerlukan email pelanggan yang cocok, membatasi percobaan, dan tidak mengembalikan kontak/alamat/nominal. Migrasi 000006 dan 000007 wajib dijalankan sebelum rilis.
     - Verifikasi: order + public order 26/26 test lulus; migrasi dan file API lolos pemeriksaan sintaks.
 
 Timestamp: 2026-12-31 06:00:00 WIB

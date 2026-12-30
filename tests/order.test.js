@@ -120,6 +120,7 @@ describe('Order Lifecycle and Financial Integration', () => {
     expect(paidInvoice.payment_status).toBe('paid');
     expect(paidInvoice.id).toBe(unpaidInvoice.id);
     expect(paidInvoice.public_order_id).toBe(publicOrder.id);
+    expect(paidInvoice.order_id).toBeNull();
   });
 
   it('harus menjalankan alur lengkap: Konfirmasi -> Potong Stok -> Kredit Modal -> Bayar Fee', async () => {

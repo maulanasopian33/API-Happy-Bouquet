@@ -301,7 +301,8 @@ const createInvoice = async (orderIdentifier) => {
 
   const values = {
     invoice_number: invoiceNumber,
-    ...context.invoiceWhere,
+    order_id: context.isPublic ? null : context.order.id,
+    public_order_id: context.isPublic ? context.order.id : null,
     payment_status: context.status,
     total_amount: context.total,
     pdf_file_path: relativePath,

@@ -16,6 +16,7 @@ Menerbitkan PDF invoice yang tetap berguna sebelum dan sesudah pembayaran, mendu
 
 - Satu nomor invoice dan satu PDF aktif dipakai per pesanan. Dokumen menampilkan tagihan belum lunas, DP/sebagian, lunas, atau dana dikembalikan sesuai data pembayaran terkini. PDF diperbarui ketika nominal atau status pembayaran berubah.
 - Invoice publik dibuat saat panel meminta detail atau PDF, sehingga pesanan lama juga dapat dilayani. `Invoices` mendukung relasi tepat ke salah satu `Orders` atau `PublicOrders`; migrasi mempertahankan invoice lama sebagai lunas.
+- `order_id` harus eksplisit nullable untuk invoice publik. Migrasi 000007 memperbaiki database yang sudah menandai migrasi 000006 selesai tetapi masih memiliki `order_id NOT NULL` atau constraint duplikat.
 - PDF menampilkan rincian dan status pembayaran, namun secara eksplisit bukan Faktur Pajak dan tidak mengklaim memenuhi SPT atau dokumen fiskal resmi.
 - Tracking manual memakai `POST /api/orders/track/:orderNumber` dan email pelanggan yang tersimpan sebagai verifikasi tambahan. `GET` tetap hanya untuk `HB-...`; kode dan email yang tidak cocok mendapat respons generik yang sama. Endpoint tetap dibatasi rate limiter.
 - Data tracking manual dibatasi pada kode, nama yang disamarkan, status pengerjaan/pembayaran, dan ringkasan produk; email, telepon, alamat, dan nominal tidak pernah dikembalikan.
