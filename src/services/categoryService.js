@@ -4,12 +4,16 @@ const logger = require('../utils/logger');
 const Category = db.Category;
 
 const getAllCategories = async () => {
-  return await Category.findAll();
+  const rows = await Category.findAll({attributes:{include:[
+    [db.Sequelize.literal('(SELECT count(*) FROM Products p WHERE p.category_id = Category.id AND p.is_active = 1)'), 'product_count'],
+  ]}});
+  return require('./seoService').attach('category', rows);
 };
 
 const getCategoryById = async (id) => {
   const category = await Category.findByPk(id);
   if (!category) throw new Error('Kategori tidak ditemukan');
+  await require('./seoService').attach('category', [category]);
   return category;
 };
 
@@ -30,7 +34,10 @@ const updateCategory = async (id, data) => {
 const deleteCategory = async (id) => {
   const category = await Category.findByPk(id);
   if (!category) throw new Error('Kategori tidak ditemukan');
-  await category.destroy();
+  await db.sequelize.transaction(async transaction => {
+    await category.destroy({transaction});
+    await db.SeoEntry.destroy({where:{scope:'category', target_key:String(id)},transaction});
+  });
   logger.info('Kategori dihapus', { categoryId: id });
 };
 

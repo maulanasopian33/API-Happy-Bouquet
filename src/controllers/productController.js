@@ -12,8 +12,8 @@ const createProductSchema = z.object({
   preorder_duration: z.number().optional(),
   photo_url: z.string().optional(),
   gallery_urls: z.union([z.array(z.string()), z.string()]).optional(),
-  variants: z.union([z.record(z.any()), z.array(z.any()), z.string()]).optional(),
-  specifications: z.union([z.record(z.any()), z.string()]).optional(),
+  variants: z.union([z.record(z.string(), z.any()), z.array(z.any()), z.string()]).optional(),
+  specifications: z.union([z.record(z.string(), z.any()), z.string()]).optional(),
   stock: z.number().optional(),
   rating: z.number().optional(),
   review_count: z.number().optional(),
@@ -52,24 +52,31 @@ const canViewCosts = (req) => {
 
 const getAllProducts = async (req, res) => {
   try {
-    const activeOnly = req.query.active === 'true';
+    const activeOnly = req.query.active === 'true' || !canViewCosts(req);
+    const filters = req.query.page || req.query.limit ? z.object({
+      limit:z.coerce.number().int().min(1).max(100).default(12), page:z.coerce.number().int().min(1).max(100000).default(1),
+      q:z.string().trim().max(120).optional(), ids:z.string().regex(/^\d+(,\d+){0,99}$/).optional(),
+      stock:z.enum(['available','ready','preorder']).optional(), sort:z.enum(['name','asc','desc']).optional(),
+      min:z.coerce.number().nonnegative().optional(),max:z.coerce.number().nonnegative().optional(),
+    }).parse(req.query) : {};
     const categoryId = req.query.category_id ? Number(req.query.category_id) : undefined;
     const includeCosts = canViewCosts(req) && req.query.include_costs === 'true';
     
-    const products = await productService.getAllProducts({ activeOnly, categoryId, includeCosts });
+    const products = await productService.getAllProducts({ activeOnly, categoryId, includeCosts, ...filters });
     return successResponse(res, 'Daftar produk berhasil diambil', products);
   } catch (err) {
-    return errorResponse(res, err.message);
+    if (err.name === 'ZodError') return validationErrorResponse(res,err,'Periksa filter produk',422);
+    return errorResponse(res, 'Katalog belum tersedia', null, 503);
   }
 };
 
 const getProductBySlug = async (req, res) => {
   try {
     const includeCosts = canViewCosts(req) && req.query.include_costs === 'true';
-    const product = await productService.getProductBySlug(req.params.slug, includeCosts);
+    const product = await productService.getProductBySlug(req.params.slug, includeCosts, canViewCosts(req));
     return successResponse(res, 'Produk berhasil diambil', product);
   } catch (err) {
-    return errorResponse(res, err.message, null, 404);
+    return errorResponse(res, err.statusCode ? err.message : 'Produk belum dapat dimuat', null, err.statusCode || 503);
   }
 };
 

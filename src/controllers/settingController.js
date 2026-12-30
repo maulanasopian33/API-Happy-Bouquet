@@ -3,6 +3,7 @@ const settingService = require('../services/settingService');
 const { z } = require('zod');
 
 const { json, shipping, payments, delivery } = require('../validators/commerce');
+const seo = require('../validators/seo');
 // Zod strip-mode: key di luar skema dibuang otomatis (allowlist ganda di service)
 const settingsSchema = z.object({
   brand_name: z.string().max(500).optional(),
@@ -18,11 +19,14 @@ const settingsSchema = z.object({
   seo_meta_title: z.string().max(500).optional(),
   seo_meta_description: z.string().max(1000).optional(),
   seo_meta_keywords: z.string().max(1000).optional(),
-  seo_canonical_url: z.string().max(500).optional(),
-  seo_og_image: z.string().max(1000).optional(),
+  seo_canonical_url: seo.origin.optional(),
+  seo_title_pattern: z.string().max(255).optional(),
+  seo_profile: json(seo.profile),
+  seo_training: z.enum(['allow','disallow']).optional(),
+  seo_og_image: seo.image.optional(),
   seo_google_verification: z.string().max(255).optional(),
   seo_bing_verification: z.string().max(255).optional(),
-  seo_robots_directive: z.string().max(100).optional(),
+  seo_robots_directive: z.enum(['index, follow','noindex, follow','noindex, nofollow','']).optional(),
   seo_llms_summary: z.string().max(5000).optional(),
   // Dynamic Content & CMS Settings (CR-0007)
   shipping_options: json(shipping),

@@ -20,6 +20,7 @@ const ALLOWED_KEYS = [
   'seo_meta_description',
   'seo_meta_keywords',
   'seo_canonical_url',
+  'seo_profile', 'seo_training', 'seo_title_pattern',
   'seo_og_image',
   'seo_google_verification',
   'seo_bing_verification',
@@ -55,6 +56,7 @@ const getAllSettings = async (admin = false) => {
     } catch { /* Jangan publikasikan konfigurasi rekening yang tidak dapat dibaca. */ }
     settings.store_bank_accounts = JSON.stringify(banks);
   }
+  if (!admin) settings.page_seo = await require('./seoService').list('page');
   return settings;
 };
 

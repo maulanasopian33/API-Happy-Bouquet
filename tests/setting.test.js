@@ -21,6 +21,36 @@ describe('Store Settings API — GET/PUT /api/settings', () => {
     adminToken = loginRes.body.data.token;
   });
 
+  it('menyimpan SEO per target, melarang URL eksternal, lalu kembali ke bawaan', async () => {
+    const url = '/api/admin/seo/page/shipping';
+    const auth = 'Bearer ' + adminToken;
+    expect((await request(app).put(url).send({title:'X'})).status).toBe(401);
+    for (const value of ['//luar.test','/../keluar','https://luar.test']) {
+      expect((await request(app).put(url).set('Authorization',auth).send({canonical_path:value})).status).toBe(422);
+    }
+    expect((await request(app).put('/api/admin/seo/page/checkout').set('Authorization',auth).send({index_policy:'index'})).status).toBe(422);
+    expect((await request(app).put(url).set('Authorization',auth).send({title:'Kirim hadiah'})).status).toBe(200);
+    const settings = async () => (await request(app).get('/api/settings')).body.data;
+    expect((await settings()).page_seo.shipping.title).toBe('Kirim hadiah');
+    expect((await settings()).page_seo.shipping.updated_by).toBeUndefined();
+    await request(app).delete(url).set('Authorization',auth);
+    expect((await settings()).page_seo.shipping).toBeUndefined();
+    await db.StoreSetting.upsert({key:'store_bank_accounts',value:'[{"bank_name":"Tes","account_number":"rahasia"}]'});
+    expect((await settings()).store_bank_accounts).not.toContain('rahasia');
+  });
+
+  it('memfilter harga pilihan pertama dan mempertahankan riwayat slug', async () => {
+    const service = require('../src/services/productService');
+    const p = await service.createProduct({name:'Tes Harga',price:100000,variants:{sizes:[{name:'Besar',priceModifier:25000}]}});
+    const res = await request(app).get('/api/products?page=1&limit=1&min=124000&sort=desc');
+    expect(res.status).toBe(200);
+    expect(res.body.data.rows[0].id).toBe(p.id);
+    await service.updateProduct(p.id,{name:'Nama baru'});
+    expect((await p.reload()).slug).toBe('tes-harga');
+    await service.updateProduct(p.id,{slug:'produk-baru'});
+    expect((await service.getProductBySlug('tes-harga')).slug).toBe('produk-baru');
+  });
+
   afterAll(async () => {
     await db.sequelize.close();
   });

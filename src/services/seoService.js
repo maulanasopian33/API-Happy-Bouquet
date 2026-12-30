@@ -1,0 +1,41 @@
+const db = require('../models');
+const { pages, privatePages, entry } = require('../validators/seo');
+const fail = message => { throw Object.assign(new Error(message), { statusCode:422 }); };
+const list = async (scope, keys) => {
+  if (keys?.length === 0) return {};
+  const where = { scope };
+  if (keys) where.target_key = keys.map(String);
+  const rows = await db.SeoEntry.findAll({ where, raw:true, attributes:{exclude:['id','createdAt','updated_by']} });
+  return Object.fromEntries(rows.map(row => [row.target_key,row]));
+};
+const attach = async (scope, rows) => {
+  const entries = await list(scope, rows.map(row => row.id));
+  for (const row of rows) row.setDataValue('seo', entries[row.id] || null);
+  return rows;
+};
+const manage = async (scope, key, method, input, actor) => db.sequelize.transaction(async transaction => {
+  const where = { scope, target_key:key };
+  const model = scope === 'product' ? db.Product : scope === 'category' ? db.Category : null;
+  if (scope === 'page' ? !pages.includes(key) : !model || !/^[1-9]\d{0,9}$/.test(key) ||
+      !await model.findByPk(key, {transaction, lock:transaction.LOCK.UPDATE})) fail('Target SEO tidak ditemukan.');
+  if (method === 'DELETE') {
+    await db.SeoEntry.destroy({ where, transaction });
+    return null;
+  }
+  if (method === 'PUT') {
+    const data = entry.parse(input);
+    if (scope === 'page' && privatePages.includes(key) && (data.index_policy === 'index' || data.canonical_path)) {
+      fail('Halaman privat tidak dapat diindeks atau dialihkan.');
+    }
+    const path = data.canonical_path;
+    if (path && path !== '/' && !pages.filter(p => p !== 'home' && !privatePages.includes(p)).includes(path.slice(1))) {
+      const [, kind, slug] = path.split('/');
+      const valid = kind === 'products' && await db.Product.count({where:{slug, is_active:true}}) ||
+        kind === 'category' && await db.Category.findByPk(Number(slug.split('-')[0]) || 0);
+      if (!valid) fail('Gunakan jalur halaman toko yang aktif.');
+    }
+    await db.SeoEntry.upsert({ ...where, ...data, updated_by:actor }, { transaction });
+  }
+  return db.SeoEntry.findOne({ where, transaction });
+});
+module.exports = { list, attach, manage };

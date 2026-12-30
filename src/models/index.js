@@ -37,6 +37,8 @@ const { initAnalyticsLog } = require('./AnalyticsLog');
 const { initMedia } = require('./Media');
 const { initGoogleBusinessSetting } = require('./GoogleBusinessSetting');
 const { initGoogleBusinessProduct } = require('./GoogleBusinessProduct');
+const { initSeoEntry } = require('./SeoEntry');
+const { initProductAlias } = require('./ProductAlias');
 const { initPublicOrder } = require('./PublicOrder');
 
 dotenv.config();
@@ -90,6 +92,9 @@ const Media = initMedia(sequelize);
 const GoogleBusinessSetting = initGoogleBusinessSetting(sequelize);
 const GoogleBusinessProduct = initGoogleBusinessProduct(sequelize);
 const PublicOrder = initPublicOrder(sequelize);
+const SeoEntry = initSeoEntry(sequelize);
+const ProductAlias = initProductAlias(sequelize);
+Product.hasMany(ProductAlias, {foreignKey:'product_id', as:'aliases', onDelete:'CASCADE'});
 
 // StoreSetting — key-value data toko (tanpa asosiasi)
 const StoreSetting = initStoreSetting(sequelize);
@@ -271,6 +276,8 @@ const db = {
   GoogleBusinessSetting,
   GoogleBusinessProduct,
   PublicOrder,
+  SeoEntry,
+  ProductAlias,
   StoreSetting,
   MediaCreatorTemplate,
   MediaCreatorProject,
