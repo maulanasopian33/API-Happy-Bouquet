@@ -2,6 +2,7 @@ const logger = require('../utils/logger');
 const db = require('../models');
 const { successResponse, errorResponse, validationErrorResponse } = require('../utils/response');
 const publicOrderService = require('../services/publicOrderService');
+const { manualOrderTrackingSchema } = require('../validators/orderValidator');
 const { z } = require('zod');
 
 const deliverySlots = ['Pagi (09.00–12.00)', 'Siang (13.00–16.00)', 'Sore (17.00–20.00)'];
@@ -125,6 +126,49 @@ const createPublicOrder = async (req, res) => {
 const getPublicOrderTracking = async (req, res) => {
   try {
     const { orderNumber } = req.params;
+    if (/^ORD-/.test(orderNumber)) {
+      res.set('Cache-Control', 'no-store');
+      if (req.method !== 'POST' || !/^ORD-\d{8}-\d{3,}$/.test(orderNumber)) {
+        return errorResponse(res, 'Pesanan tidak ditemukan', null, 404);
+      }
+
+      const parsed = manualOrderTrackingSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return errorResponse(res, 'Masukkan email pelanggan yang valid.', { code: 'VALIDATION_ERROR' }, 422);
+      }
+
+      const order = await db.Order.findOne({
+        where: { order_code: orderNumber },
+        include: [
+          { model: db.Product, as: 'product', attributes: ['name'] },
+          { model: db.User, as: 'customer', attributes: ['email', 'name'] },
+        ],
+      });
+      if (!order || order.customer?.email?.trim().toLowerCase() !== parsed.data.email.toLowerCase()) {
+        return errorResponse(res, 'Pesanan tidak ditemukan atau email tidak sesuai.', null, 404);
+      }
+
+      const statuses = ['pending', 'confirmed', 'in_production', 'completed'];
+      const currentIndex = statuses.indexOf(order.status);
+      return successResponse(res, 'Status pesanan ditemukan', {
+        order_number: order.order_code,
+        customer_name: order.customer.name.slice(0, 3) + '***',
+        status: order.status,
+        payment_status: order.payment_status,
+        items: [{ name: order.product?.name || 'Produk', qty: order.quantity }],
+        tracking_steps: statuses.map((status, index) => ({
+          status,
+          label: {
+            pending: 'Pesanan Dicatat',
+            confirmed: 'Pembayaran Dikonfirmasi',
+            in_production: 'Sedang Dibuat',
+            completed: 'Selesai',
+          }[status],
+          done: index <= currentIndex && order.status !== 'cancelled',
+        })),
+      });
+    }
+
     if (!/^HB-\d{6}-\d{4}$/.test(orderNumber)) {
       return errorResponse(res, 'Pesanan tidak ditemukan', null, 404);
     }

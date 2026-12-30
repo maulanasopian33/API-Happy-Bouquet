@@ -13,7 +13,8 @@ const nextDeliveryDate = () =>
 beforeEach(async () => {
   await db.sequelize.sync({ force: false });
   await db.FundAccount.findOrCreate({ where: { fund_type: 'capital' }, defaults: { name: 'Modal', balance: 0 } });
-  await db.PublicOrder.destroy({ where: {}, truncate: true });
+  await db.Invoice.destroy({ where: {}, truncate: true });
+  await db.PublicOrder.destroy({ where: {} });
   await db.StoreSetting.upsert({
     key: 'shipping_options',
     value: JSON.stringify([{ id: 1, name: 'Kurir standar', cost: 15000, is_active: true }]),
@@ -235,6 +236,48 @@ describe('POST /api/orders/public', () => {
     expect(completedOrder.payment_status).toBe('paid');
     expect(Number(completedOrder.paid_amount)).toBe(365000);
     expect((await db.Product.findByPk(product.id)).stock).toBe(4);
+  });
+
+  it('melacak order manual hanya setelah email pelanggan diverifikasi', async () => {
+    const customer = await db.User.create({
+      name: 'Pelanggan Manual',
+      email: `manual-${Date.now()}@test.com`,
+      password: 'password',
+      role: 'customer',
+      phone: '081234567890',
+      address: 'Alamat privat',
+    });
+    const orderCode = `ORD-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${String(Date.now()).slice(-6)}`;
+    await db.Order.create({
+      order_code: orderCode,
+      customer_id: customer.id,
+      product_id: product.id,
+      quantity: 2,
+      total_price: 700000,
+      status: 'in_production',
+      payment_status: 'paid',
+    });
+
+    const withoutEmail = await request(app).get(`/api/orders/track/${orderCode}`);
+    const mismatchedEmail = await request(app).post(`/api/orders/track/${orderCode}`)
+      .send({ email: 'salah@example.com' });
+    const verified = await request(app).post(`/api/orders/track/${orderCode}`)
+      .send({ email: customer.email.toUpperCase() });
+
+    expect(withoutEmail.status).toBe(404);
+    expect(mismatchedEmail.status).toBe(404);
+    expect(verified.status).toBe(200);
+    expect(verified.body.data).toMatchObject({
+      order_number: orderCode,
+      status: 'in_production',
+      payment_status: 'paid',
+      items: [{ name: product.name, qty: 2 }],
+    });
+    expect(verified.body.data.customer_name).toBe('Pel***');
+    expect(verified.body.data).not.toHaveProperty('customer_email');
+    expect(verified.body.data).not.toHaveProperty('customer_phone');
+    expect(verified.body.data).not.toHaveProperty('delivery_address');
+    expect(verified.body.data).not.toHaveProperty('total_price');
   });
 });
 

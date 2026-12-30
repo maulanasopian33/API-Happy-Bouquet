@@ -1,6 +1,16 @@
 LATEST UPDATES - 31 December 2026
 =================================
 
+57. INVOICE DAN PELACAKAN ORDER MANUAL
+    - Satu invoice privat kini mendukung order reguler dan publik; PDF diperbarui untuk status belum lunas, DP/sebagian, lunas, dan refund.
+    - Tracking kode ORD-... memerlukan email pelanggan yang cocok, membatasi percobaan, dan tidak mengembalikan kontak/alamat/nominal. Migrasi 000006 wajib dijalankan sebelum rilis.
+    - Verifikasi: order + public order 26/26 test lulus; migrasi dan file API lolos pemeriksaan sintaks.
+
+Timestamp: 2026-12-31 06:00:00 WIB
+
+LATEST UPDATES - 31 December 2026
+=================================
+
 55. PENGUATAN LEDGER KEUANGAN OPERASIONAL
     - Tambah tanggal transaksi, kategori, metode pembayaran, nomor bukti, penanda arus kas, dan audit actor/snapshot edit; migrasi mengisi metadata lama tanpa menghapus nominal.
     - Tambah daftar transaksi berfilter dan ringkasan arus kas per kategori; alokasi profit/cadangan upah dikecualikan dari pergerakan kas.

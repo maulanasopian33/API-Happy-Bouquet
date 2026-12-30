@@ -22,10 +22,19 @@ const trackingLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
 });
+const manualTrackingLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  message: { status: false, message: 'Terlalu banyak percobaan pelacakan. Coba lagi nanti.' },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+const limitManualTracking = (req, res, next) =>
+  /^ORD-/.test(req.params.orderNumber) ? manualTrackingLimiter(req, res, next) : next();
 
 // POST /api/orders/public                — pesanan dari web storefront (tanpa auth)
 router.post('/quote', trackingLimiter, publicCtrl.quote);
-router.post('/track/:orderNumber', trackingLimiter, publicCtrl.getPublicOrderTracking);
+router.post('/track/:orderNumber', trackingLimiter, limitManualTracking, publicCtrl.getPublicOrderTracking);
 router.post('/public', publicOrderLimiter, publicCtrl.createPublicOrder);
 
 // GET  /api/orders/track/:orderNumber    — cek status pesanan (tanpa auth, data publik)

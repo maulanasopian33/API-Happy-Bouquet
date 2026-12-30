@@ -18,8 +18,18 @@ const initInvoice = (sequelize) => {
       },
       order_id: {
         type: DataTypes.INTEGER,
-        allowNull: false,
+        allowNull: true,
         unique: true,
+      },
+      public_order_id: {
+        type: DataTypes.INTEGER,
+        allowNull: true,
+        unique: true,
+      },
+      payment_status: {
+        type: DataTypes.STRING(20),
+        allowNull: false,
+        defaultValue: 'paid',
       },
       total_amount: {
         type: DataTypes.DECIMAL(15, 2),

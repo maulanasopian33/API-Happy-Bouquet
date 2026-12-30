@@ -242,6 +242,8 @@ ResellerEarning.belongsTo(Product, { foreignKey: 'product_id', as: 'product' });
 // Order ←→ Invoice
 Order.hasOne(Invoice, { foreignKey: 'order_id', as: 'invoice' });
 Invoice.belongsTo(Order, { foreignKey: 'order_id', as: 'order' });
+PublicOrder.hasOne(Invoice, { foreignKey: 'public_order_id', as: 'invoice' });
+Invoice.belongsTo(PublicOrder, { foreignKey: 'public_order_id', as: 'publicOrder' });
 
 // User ←→ NotificationLog
 User.hasMany(NotificationLog, { foreignKey: 'user_id', as: 'notificationLogs' });

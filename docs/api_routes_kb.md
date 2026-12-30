@@ -135,12 +135,20 @@ Semua endpoint di bawah hanya dapat diakses role `admin` dan `super_admin`. Resp
 
 ---
 
+### 2.3 Pelacakan Order
+* **URL**: `/api/orders/track/:orderNumber`
+* **Method**: `GET` atau `POST`; endpoint dibatasi rate limiter.
+* **Order online (`HB-...`)**: `GET` menampilkan status ringkas; `POST` memerlukan token bukti checkout.
+* **Order manual (`ORD-YYYYMMDD-...`)**: hanya `POST`, payload `{ "email": "email-pelanggan@example.com" }`. Email harus cocok dengan email akun pelanggan yang terkait order. Kode/email yang tidak cocok mendapat respons 404 generik.
+* **Privasi**: respons manual hanya memuat kode, nama tersamarkan, status, dan ringkasan produk; tidak mengembalikan email, telepon, alamat, atau nominal.
+
 ## 3. MODUL INVOICE
 
 ### 3.1 Ambil Data Invoice
-* **URL**: `/api/invoices/:orderId`
+* **URL**: `/api/invoices/:orderId` (`:orderId` berupa ID numerik order reguler atau kode `HB-...` order publik)
 * **Method**: `GET`
-* **Auth**: Butuh (Role: `admin`, `super_admin`, `staff`, atau pemilik order terkait)
+* **Auth**: Role `admin` atau `super_admin`
+* **Efek**: invoice dibuat saat pertama diminta, lalu PDF/status diperbarui ketika nominal atau status pembayaran berubah.
 * **Respon Sukses (200 OK)**:
 ```json
 {
@@ -150,8 +158,10 @@ Semua endpoint di bawah hanya dapat diakses role `admin` dan `super_admin`. Resp
     "id": 1,
     "invoice_number": "INV-2026-06-0001",
     "order_id": 15,
+    "public_order_id": null,
+    "payment_status": "unpaid",
     "total_amount": 150000.00,
-    "pdf_file_path": "/uploads/invoices/INV_2026_06_0001.pdf",
+    "pdf_file_path": "storage/invoices/INV_2026_06_0001.pdf",
     "issued_at": "2026-06-13T13:00:00.000Z",
     "createdAt": "2026-06-13T13:00:00.000Z"
   }
@@ -161,9 +171,11 @@ Semua endpoint di bawah hanya dapat diakses role `admin` dan `super_admin`. Resp
 ### 3.2 Unduh File PDF Invoice
 * **URL**: `/api/invoices/:orderId/download`
 * **Method**: `GET`
-* **Auth**: Butuh (Role: `admin`, `super_admin`, `staff`, atau pemilik order terkait)
+* **Auth**: Role `admin` atau `super_admin`
 * **Respon Sukses (200 OK)**:
   * Mengembalikan file physical binary PDF attachment dengan nama `INV-YYYY-MM-xxxx.pdf` untuk langsung diunduh oleh browser client.
+* **Status dokumen**: `unpaid`, `partial`, `paid`, atau `refunded`. Satu nomor invoice dipertahankan per order; PDF menampilkan data pembayaran terbaru dan disimpan privat di `storage/invoices`.
+* **Catatan**: dokumen adalah invoice/bukti pembayaran operasional, bukan Faktur Pajak atau hasil pelaporan SPT. Jalankan migrasi `20261231000006-add-invoice-lifecycle.js` sebelum rilis.
 
 ---
 

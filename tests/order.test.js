@@ -1,6 +1,9 @@
 const db = require('../src/models');
 const orderService = require('../src/services/orderService');
 const fundService = require('../src/services/fundService');
+const invoiceService = require('../src/services/invoiceService');
+const fs = require('fs');
+const path = require('path');
 
 describe('Order Lifecycle and Financial Integration', () => {
   let customerId;
@@ -68,6 +71,55 @@ describe('Order Lifecycle and Financial Integration', () => {
 
     expect(order.status).toBe('pending');
     expect(order.order_code).toMatch(/^ORD-/);
+  });
+
+  it('menerbitkan invoice tagihan lalu memperbarui PDF yang sama menjadi lunas', async () => {
+    const order = await orderService.createOrder({
+      customer_id: customerId,
+      product_id: productId,
+      quantity: 1
+    });
+
+    const unpaidInvoice = await invoiceService.getInvoiceByOrderId(order.id);
+    expect(unpaidInvoice.payment_status).toBe('unpaid');
+    expect(fs.existsSync(path.join(__dirname, '../storage/invoices', path.basename(unpaidInvoice.pdf_file_path)))).toBe(true);
+
+    await orderService.confirmPayment(order.id);
+    const paidInvoice = await invoiceService.getInvoiceByOrderId(order.id);
+    expect(paidInvoice.id).toBe(unpaidInvoice.id);
+    expect(paidInvoice.invoice_number).toBe(unpaidInvoice.invoice_number);
+    expect(paidInvoice.payment_status).toBe('paid');
+  });
+
+  it('menerbitkan invoice untuk order publik dan memperbarui status DP hingga lunas', async () => {
+    const publicOrder = await db.PublicOrder.create({
+      order_number: `HB-${new Date().toISOString().slice(2, 10).replace(/-/g, '')}-${String(Date.now()).slice(-4)}`,
+      customer_name: 'Pelanggan Online',
+      customer_phone: '081234567890',
+      items: [{ name: 'Buket Mawar', qty: 1, price: 200000 }],
+      subtotal_price: 200000,
+      shipping_cost: 0,
+      total_price: 200000,
+      amount_due_now: 100000,
+      remaining_amount: 100000,
+      payment_rate: 0.5,
+      paid_amount: 0,
+      payment_status: 'unpaid',
+      status: 'pending_payment',
+    });
+
+    const unpaidInvoice = await invoiceService.getInvoiceByOrderId(publicOrder.order_number);
+    await publicOrder.update({ payment_status: 'partial', paid_amount: 100000, remaining_amount: 100000 });
+    const partialInvoice = await invoiceService.getInvoiceByOrderId(publicOrder.order_number);
+    await publicOrder.update({ payment_status: 'paid', paid_amount: 200000, remaining_amount: 0 });
+    const paidInvoice = await invoiceService.getInvoiceByOrderId(publicOrder.order_number);
+
+    expect(unpaidInvoice.payment_status).toBe('unpaid');
+    expect(partialInvoice.payment_status).toBe('partial');
+    expect(partialInvoice.id).toBe(unpaidInvoice.id);
+    expect(paidInvoice.payment_status).toBe('paid');
+    expect(paidInvoice.id).toBe(unpaidInvoice.id);
+    expect(paidInvoice.public_order_id).toBe(publicOrder.id);
   });
 
   it('harus menjalankan alur lengkap: Konfirmasi -> Potong Stok -> Kredit Modal -> Bayar Fee', async () => {

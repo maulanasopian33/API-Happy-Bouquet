@@ -11,4 +11,8 @@ const updateOrderStatusSchema = z.object({
   status: z.enum(['in_production', 'completed', 'cancelled']),
 });
 
-module.exports = { createOrderSchema, updateOrderStatusSchema };
+const manualOrderTrackingSchema = z.object({
+  email: z.string().trim().email().max(254),
+}).strict();
+
+module.exports = { createOrderSchema, updateOrderStatusSchema, manualOrderTrackingSchema };
