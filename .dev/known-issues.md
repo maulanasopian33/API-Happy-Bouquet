@@ -1,5 +1,8 @@
 # Known Issues & Tech Debt
 
+- [ ] (Audit 2026-12-31) Checkout publik mengalami deadlock pada pengulangan serentak dan ID kurir baru melebihi INTEGER. Daftar admin mengulang order publik, detail panel mengubah nomor HB menjadi NaN, dan aksi pelunasan belum ada. Bukti lama menghalangi pembelian berikutnya.
+- [ ] (Audit 2026-12-31) Samakan harga varian, profil lokasi, canonical, sitemap dan dokumen LLM. Siapkan metadata per halaman dan produk serta hapus angka contoh analitik. Lihat [hasil audit](../docs/audit-2026-12-31/README.md).
+
 - [RESOLVED] (Audit 2026-10-30) File invoice PDF tersimpan di direktori publik dan dapat diakses siapa saja via URL tanpa login. (Dipindahkan ke storage privat storage/invoices/ dan hanya dapat diakses melalui handler terautentikasi GET /api/invoices/:orderId/download).
 - [RESOLVED] (Audit 2026-10-30) Notifikasi realtime sebelumnya menggunakan WebSocket tanpa otentikasi. (Diganti menggunakan Server-Sent Events (SSE) terisolasi per-user di GET /api/notifications/stream; Socket.io analytics kini dilindungi JWT).
 - [RESOLVED] (Audit 2026-10-30) Parameter include_costs=true membocorkan HPP dan margin ke publik. (Dibatasi hanya untuk role admin/super_admin).
