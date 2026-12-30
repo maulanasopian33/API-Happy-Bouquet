@@ -1,4 +1,11 @@
 LATEST UPDATES - 31 December 2026
+=================================
+
+50. Tetapkan spesifikasi lintas repo serta kriteria penerimaan checkout, jurnal, SEO, GEO dan pengujian. Catatan CR-0013 sebelumnya tetap dipertahankan.
+
+Timestamp: 2026-12-31 02:17:52 WIB
+
+LATEST UPDATES - 31 December 2026
 ================================
 
 49. AUDIT CHECKOUT DAN SEO HAPPYBOUQUET
@@ -6,6 +13,27 @@ LATEST UPDATES - 31 December 2026
     - Dahulukan hambatan transaksi dan integritas angka, lalu sinkronkan metadata panel, halaman, penawaran dan crawler. Lihat docs/audit-2026-12-31/README.md.
 
 Timestamp: 2026-12-31 02.00.44
+
+LATEST UPDATES - 25 December 2026
+================================
+
+48. FIX PREFLIGHT CHECKOUT PUBLIK
+    - Header `Idempotency-Key` diizinkan saat CORS preflight dan storefront mengirim `X-Requested-With`.
+    - Fingerprint idempotensi mengabaikan metadata key; test preflight ditambahkan.
+    - Verifikasi otomatis tertunda karena Node.js tidak aktif.
+
+Timestamp: 2026-12-25 08:46:43
+
+LATEST UPDATES - 25 December 2026
+================================
+
+47. PUBLIC CHECKOUT & ORDER LIFECYCLE
+    - Harga/varian, ongkir estimasi, DP, dan stok dihitung/divalidasi server; transaksi row-lock dan idempotensi mencegah duplikasi.
+    - Pesanan publik punya lifecycle admin terpisah, status DP/pelunasan, pembatalan stok satu kali, receipt server-priced, dan tracking tersanitasi.
+    - Migrasi PublicOrders ditambahkan; CI memakai MySQL dan test suite; deploy melindungi `public/uploads` dari penghapusan rsync.
+    - Verifikasi lokal tertunda karena Node.js tidak aktif dan akses NVM ditolak sandbox.
+
+Timestamp: 2026-12-25 08:40:04
 
 LATEST UPDATES - 06 November 2026
 ===================================

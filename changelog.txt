@@ -1,4 +1,11 @@
 LATEST UPDATES - 31 December 2026
+=================================
+
+50. Tetapkan spesifikasi lintas repo serta kriteria penerimaan checkout, jurnal, SEO, GEO dan pengujian. Catatan CR-0013 sebelumnya tetap dipertahankan.
+
+Timestamp: 2026-12-31 02:17:52 WIB
+
+LATEST UPDATES - 31 December 2026
 ================================
 
 49. AUDIT CHECKOUT DAN SEO HAPPYBOUQUET
@@ -6,6 +13,28 @@ LATEST UPDATES - 31 December 2026
     - Laporan, bukti ponsel, prioritas dan kriteria uji tersedia di docs/audit-2026-12-31/README.md. Tidak ada perubahan kode aplikasi atau dependensi.
 
 Timestamp: 2026-12-31 02.00.44
+
+LATEST UPDATES - 25 December 2026
+================================
+
+48. FIX PREFLIGHT CHECKOUT PUBLIK
+    - CORS mengizinkan `Idempotency-Key` pada preflight; checkout mengirim `X-Requested-With` agar request tetap kompatibel dengan guard CSRF saat cookie auth tersedia.
+    - Fingerprint idempotensi tidak memasukkan key itu sendiri, sehingga identitas payload tetap stabil.
+    - Test preflight ditambahkan; belum dapat dijalankan karena Node.js tidak aktif di lingkungan lokal.
+
+Timestamp: 2026-12-25 08:46:43
+
+LATEST UPDATES - 25 December 2026
+================================
+
+47. PUBLIC CHECKOUT & ORDER LIFECYCLE PRODUCTION HARDENING
+    - `POST /api/orders/public` kini memakai product_id/qty/varian tervalidasi; harga dan modifier dihitung dari database, ongkir dan DP divalidasi dari StoreSettings, stok dikunci dan direservasi dalam transaksi.
+    - Idempotency key + fingerprint mencegah duplikasi dan menolak retry dengan payload berbeda. Pembatalan pending mengembalikan stok satu kali; konfirmasi DP/pelunasan dan transisi status publik tersedia lewat endpoint admin order.
+    - Tambah migrasi tabel PublicOrders untuk instalasi baru dan kolom harga/ongkir/slot/pembayaran; tracking menyamarkan data pelanggan. Deploy mengecualikan `public/uploads` dari rsync `--delete`.
+    - `npm run build` memuat route graph API untuk pemeriksaan sintaks/resolusi modul; CI menjalankan Jest pada MySQL service sebelum prune/deploy. Test publik ditambah untuk harga, stok, retry serentak, pembayaran, pembatalan, dan privasi.
+    - Tidak ada dependensi baru. Verifikasi lokal belum berjalan karena Node.js tidak aktif dan sandbox menolak akses NVM; CI/migrasi wajib lulus sebelum tag rilis.
+
+Timestamp: 2026-12-25 08:40:04
 
 LATEST UPDATES - 07 November 2026
 ===================================
