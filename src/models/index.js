@@ -8,6 +8,12 @@ const { initOrder } = require('./Order');
 const { initOrderCostItem } = require('./OrderCostItem');
 const { initFundAccount } = require('./FundAccount');
 const { initFundTransaction } = require('./FundTransaction');
+const { initFinancialTaxProfile } = require('./FinancialTaxProfile');
+const { initFinancialTaxMapping } = require('./FinancialTaxMapping');
+const { initFinancialEvidence } = require('./FinancialEvidence');
+const { initFinancialBankImport } = require('./FinancialBankImport');
+const { initFinancialBankStatementLine } = require('./FinancialBankStatementLine');
+const { initFinancialPeriodClose } = require('./FinancialPeriodClose');
 const { initProfitAllocation } = require('./ProfitAllocation');
 const { initCategory } = require('./Category');
 const { initPromo } = require('./Promo');
@@ -61,6 +67,12 @@ const Order = initOrder(sequelize);
 const OrderCostItem = initOrderCostItem(sequelize);
 const FundAccount = initFundAccount(sequelize);
 const FundTransaction = initFundTransaction(sequelize);
+const FinancialTaxProfile = initFinancialTaxProfile(sequelize);
+const FinancialTaxMapping = initFinancialTaxMapping(sequelize);
+const FinancialEvidence = initFinancialEvidence(sequelize);
+const FinancialBankImport = initFinancialBankImport(sequelize);
+const FinancialBankStatementLine = initFinancialBankStatementLine(sequelize);
+const FinancialPeriodClose = initFinancialPeriodClose(sequelize);
 const ProfitAllocation = initProfitAllocation(sequelize);
 const Promo = initPromo(sequelize);
 const HeroBanner = initHeroBanner(sequelize);
@@ -129,6 +141,25 @@ OrderCostItem.belongsTo(Order, { foreignKey: 'order_id', as: 'order' });
 // FundAccount ←→ FundTransaction
 FundAccount.hasMany(FundTransaction, { foreignKey: 'fund_account_id', as: 'transactions' });
 FundTransaction.belongsTo(FundAccount, { foreignKey: 'fund_account_id', as: 'fundAccount' });
+FundTransaction.hasMany(FinancialEvidence, {
+  foreignKey: 'fund_transaction_id',
+  as: 'evidence',
+  onDelete: 'CASCADE',
+});
+FinancialEvidence.belongsTo(FundTransaction, { foreignKey: 'fund_transaction_id', as: 'transaction' });
+FundTransaction.belongsTo(FinancialTaxMapping, { foreignKey: 'tax_mapping_id', as: 'taxMapping' });
+FinancialTaxMapping.hasMany(FundTransaction, { foreignKey: 'tax_mapping_id', as: 'transactions' });
+FinancialBankImport.belongsTo(FundAccount, { foreignKey: 'fund_account_id', as: 'fundAccount' });
+FinancialBankImport.hasMany(FinancialBankStatementLine, {
+  foreignKey: 'import_id',
+  as: 'rows',
+  onDelete: 'CASCADE',
+});
+FinancialBankStatementLine.belongsTo(FinancialBankImport, { foreignKey: 'import_id', as: 'import' });
+FinancialBankStatementLine.belongsTo(FundTransaction, {
+  foreignKey: 'matched_transaction_id',
+  as: 'matchedTransaction',
+});
 
 // Order ←→ ProfitAllocation
 Order.hasMany(ProfitAllocation, { foreignKey: 'order_id', as: 'profitAllocations' });
@@ -255,6 +286,12 @@ const db = {
   OrderCostItem,
   FundAccount,
   FundTransaction,
+  FinancialTaxProfile,
+  FinancialTaxMapping,
+  FinancialEvidence,
+  FinancialBankImport,
+  FinancialBankStatementLine,
+  FinancialPeriodClose,
   ProfitAllocation,
   Promo,
   HeroBanner,

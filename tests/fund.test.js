@@ -1,5 +1,6 @@
 const db = require('../src/models');
 const fundService = require('../src/services/fundService');
+const financialPreparationService = require('../src/services/financialPreparationService');
 const reportService = require('../src/services/reportService');
 const {
   transactionListQuerySchema,
@@ -187,5 +188,115 @@ describe('Fund Service', () => {
     expect(productReport.revenue).toBe(20000);
     expect(productReport.gross_profit).toBe(18000);
     expect(productReport.net_profit).toBe(17000);
+  });
+
+  it('menyimpan nomor pajak terenkripsi dan hanya mengembalikan nomor tersamarkan', async () => {
+    const taxYear = Number(today().slice(0, 4));
+    const profile = await financialPreparationService.saveTaxProfile({
+      tax_year: taxYear,
+      taxpayer_type: 'individual',
+      taxpayer_name: 'Pemilik Uji',
+      tax_id: '1234567890123456',
+      accounting_basis: 'cash',
+      fiscal_start_date: `${taxYear}-01-01`,
+      fiscal_end_date: `${taxYear}-12-31`,
+    }, 7);
+    const stored = await db.FinancialTaxProfile.findOne({ where: { tax_year: taxYear } });
+
+    expect(stored.tax_id_encrypted).not.toContain('1234567890123456');
+    expect(profile.tax_id_encrypted).toBeUndefined();
+    expect(profile.tax_id_masked).toBe('••••••3456');
+  });
+
+  it('menetralisir formula spreadsheet di uraian ekspor CSV', async () => {
+    const taxYear = Number(today().slice(0, 4));
+    const fund = await db.FundAccount.findOne({ where: { fund_type: 'capital' } });
+    await fundService.createManualTransaction({
+      fund_account_id: fund.id,
+      amount: 25,
+      type: 'credit',
+      description: '  =HYPERLINK("https://example.test")',
+      transaction_date: today(),
+      category: 'lainnya',
+    });
+
+    const csv = await financialPreparationService.annualReportCsv(taxYear);
+    expect(csv).toContain(`"'  =HYPERLINK(""https://example.test"")"`);
+  });
+
+  it('mengimpor CSV mutasi dengan delimiter titik koma dan menolak impor file identik', async () => {
+    const fund = await db.FundAccount.findOne({ where: { fund_type: 'capital' } });
+    const csv = [
+      'Tanggal;Uraian;Debit;Kredit;Referensi',
+      `${today()};Pembelian bahan;1.234,56;0;BANK-001`,
+    ].join('\r\n');
+    const upload = {
+      buffer: Buffer.from(csv, 'utf8'),
+      originalname: 'mutasi-bank.csv',
+    };
+    const imported = await financialPreparationService.importBankCsv(fund.id, upload, 7);
+
+    expect(imported.rows).toHaveLength(1);
+    expect(Number(imported.rows[0].amount)).toBe(1234.56);
+    expect(imported.rows[0].type).toBe('debit');
+    expect(imported.rows[0].status).toBe('unmatched');
+    await expect(financialPreparationService.importBankCsv(fund.id, upload, 7))
+      .rejects.toThrow('File mutasi ini sudah pernah diimpor');
+  });
+
+  it('menerapkan pemetaan tahun transaksi pada catatan baru', async () => {
+    const taxYear = Number(today().slice(0, 4));
+    const fund = await db.FundAccount.findOne({ where: { fund_type: 'capital' } });
+    const mapping = await financialPreparationService.saveTaxMapping({
+      tax_year: taxYear,
+      operational_category: 'lainnya',
+      tax_label: 'Penghasilan lain untuk ditinjau',
+      tax_treatment: 'income',
+    }, 7);
+    const transaction = await fundService.createManualTransaction({
+      fund_account_id: fund.id,
+      amount: 25,
+      type: 'credit',
+      description: 'Transaksi untuk pengujian klasifikasi',
+      transaction_date: today(),
+      category: 'lainnya',
+    });
+
+    expect(transaction.tax_mapping_id).toBe(mapping.id);
+    expect(transaction.tax_treatment).toBe('income');
+    expect(transaction.tax_review_status).toBe('reviewed');
+  });
+
+  it('mengizinkan periode ditutup kembali setelah dibuka dengan alasan', async () => {
+    const period = { period_start: '1900-01-01', period_end: '1900-01-31', close_note: 'Tutup awal' };
+    const closed = await financialPreparationService.closePeriod(period, 7);
+    await financialPreparationService.reopenPeriod(closed.id, 'Koreksi dokumen pendukung', 7);
+    const reclosed = await financialPreparationService.closePeriod(period, 8);
+
+    expect(reclosed.status).toBe('closed');
+    expect(reclosed.closed_by).toBe(8);
+    expect(reclosed.reopen_reason).toBeNull();
+  });
+
+  it('mencegah penambahan transaksi pada periode yang sudah ditutup', async () => {
+    const fund = await db.FundAccount.findOne({ where: { fund_type: 'capital' } });
+    const balanceBefore = Number(fund.balance);
+    await db.FinancialPeriodClose.create({
+      period_start: '2000-01-01',
+      period_end: '2000-01-31',
+      status: 'closed',
+      closed_at: new Date(),
+    });
+
+    await expect(fundService.createManualTransaction({
+      fund_account_id: fund.id,
+      amount: 100,
+      type: 'credit',
+      description: 'Transaksi pada periode terkunci',
+      transaction_date: '2000-01-15',
+      category: 'lainnya',
+    })).rejects.toThrow(/sudah ditutup/);
+    const fundAfter = await db.FundAccount.findByPk(fund.id);
+    expect(Number(fundAfter.balance)).toBe(balanceBefore);
   });
 });

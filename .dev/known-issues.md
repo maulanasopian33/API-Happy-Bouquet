@@ -2,6 +2,8 @@
 
 - [ ] Laporan arus kas yang baru memakai baris `FundTransactions`; saldo `FundAccounts` adalah bucket alokasi, bukan rekonsiliasi rekening bank. Saldo historis awal/akhir belum tersedia, dan pesanan publik belum seluruhnya tercatat di ledger. Rekonsiliasi dengan rekening dan akuntan sebelum memakai data sebagai bahan final SPT.
 
+- [ ] Fitur persiapan SPT memerlukan migrasi 000005 setelah migrasi ledger, `ENCRYPTION_KEY` produksi 32 karakter, serta backup privat `storage/finance-evidence`. Klasifikasi dan ringkasan bukan penentuan pajak/e-filing; periksa CSV bank dan hasil OCR secara manual.
+
 - [CR-0014] Migrasi 000003 sebelum rilis. Filter harga memakai JSON_TABLE MySQL 8. Atur API_PUBLIC_URL untuk foto relatif di Google Business.
 
 - [CR-0014] Estimasi dan transaksi menghitung ulang harga serta promo di server. Kuota slot terkunci saat reservasi, bukti privat melindungi nominal dan pengaturan publik menyaring rekening.

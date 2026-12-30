@@ -5,6 +5,47 @@ const { Op, QueryTypes } = require('sequelize');
 const FundAccount = db.FundAccount;
 const FundTransaction = db.FundTransaction;
 
+const assertPeriodOpen = async (date, transaction) => {
+  const closedPeriod = await db.FinancialPeriodClose.findOne({
+    where: {
+      status: 'closed',
+      period_start: { [Op.lte]: date },
+      period_end: { [Op.gte]: date },
+    },
+    transaction,
+    lock: transaction ? transaction.LOCK.UPDATE : undefined,
+  });
+  if (closedPeriod) {
+    throw new Error(`Periode ${closedPeriod.period_start} s.d. ${closedPeriod.period_end} sudah ditutup`);
+  }
+};
+
+const getTaxClassification = async (transactionDate, category, transaction) => {
+  const mapping = await db.FinancialTaxMapping.findOne({
+    where: {
+      tax_year: Number(String(transactionDate).slice(0, 4)),
+      operational_category: category || 'lainnya',
+      is_active: true,
+    },
+    transaction,
+  });
+  return mapping
+    ? {
+      tax_mapping_id: mapping.id,
+      tax_code: mapping.tax_code,
+      tax_label: mapping.tax_label,
+      tax_treatment: mapping.tax_treatment,
+      tax_review_status: mapping.tax_treatment === 'needs_review' ? 'needs_review' : 'reviewed',
+    }
+    : {
+      tax_mapping_id: null,
+      tax_code: null,
+      tax_label: null,
+      tax_treatment: 'needs_review',
+      tax_review_status: 'needs_review',
+    };
+};
+
 const getBusinessDate = () => {
   const parts = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Jakarta',
@@ -46,16 +87,21 @@ const classifyTransaction = (fundType, type, referenceType) => {
 
 const createFundTransaction = (fund, amount, type, referenceType, referenceId, description, t) => {
   const classification = classifyTransaction(fund.fund_type, type, referenceType);
-  return FundTransaction.create({
+  const transactionDate = getBusinessDate();
+  return Promise.all([
+    assertPeriodOpen(transactionDate, t),
+    getTaxClassification(transactionDate, classification.category, t),
+  ]).then(([, taxClassification]) => FundTransaction.create({
     fund_account_id: fund.id,
     amount,
     type,
     reference_type: referenceType,
     reference_id: referenceId,
     description,
-    transaction_date: getBusinessDate(),
+    transaction_date: transactionDate,
     ...classification,
-  }, { transaction: t });
+    ...taxClassification,
+  }, { transaction: t }));
 };
 
 const getFundByType = async (fundType, t) => {
@@ -82,6 +128,9 @@ const creditFund = async (
   description,
   t
 ) => {
+  if (!t) return db.sequelize.transaction((transaction) => creditFund(
+    fundType, amount, referenceType, referenceId, description, transaction
+  ));
   const fund = await getFundByType(fundType, t);
   const newBalance = Number(fund.balance) + Number(amount);
   await fund.update({ balance: newBalance }, { transaction: t });
@@ -100,6 +149,9 @@ const debitFund = async (
   description,
   t
 ) => {
+  if (!t) return db.sequelize.transaction((transaction) => debitFund(
+    fundType, amount, referenceType, referenceId, description, transaction
+  ));
   const fund = await getFundByType(fundType, t);
   if (Number(fund.balance) < Number(amount)) {
     throw new Error(`Saldo kas "${fundType}" tidak cukup. Saldo: ${fund.balance}, Dibutuhkan: ${amount}`);
@@ -114,11 +166,15 @@ const debitFund = async (
   return fund;
 };
 
-const createManualTransaction = async (data) => {
-  const t = await db.sequelize.transaction();
+const createManualTransaction = async (data, options = {}) => {
+  const t = options.transaction || await db.sequelize.transaction();
   try {
     const fund = await getFundById(data.fund_account_id, t);
-    
+    const transactionDate = data.transaction_date || getBusinessDate();
+    const category = data.category || 'lainnya';
+    await assertPeriodOpen(transactionDate, t);
+    const taxClassification = await getTaxClassification(transactionDate, category, t);
+
     const amountNum = Number(data.amount);
     const newBalance = data.type === 'credit' 
       ? Number(fund.balance) + amountNum 
@@ -135,19 +191,20 @@ const createManualTransaction = async (data) => {
       reference_type: 'manual',
       reference_id: 0,
       description: data.description,
-      transaction_date: data.transaction_date || getBusinessDate(),
-      category: data.category || 'lainnya',
+      transaction_date: transactionDate,
+      category,
       payment_method: data.payment_method || null,
       reference_number: data.reference_number || null,
       is_cash_movement: true,
       created_by: data.actor_id || null,
+      ...taxClassification,
     }, { transaction: t });
 
-    await t.commit();
+    if (!options.transaction) await t.commit();
     logger.info(`Transaksi manual [${fund.fund_type}] ${data.type} ${amountNum}`, { id: transaction.id });
     return transaction;
   } catch (error) {
-    await t.rollback();
+    if (!options.transaction) await t.rollback();
     throw error;
   }
 };
@@ -160,6 +217,7 @@ const updateManualTransaction = async (id, data) => {
     if (trx.reference_type !== 'manual') throw new Error('Hanya transaksi manual yang dapat diubah');
     const reversal = await FundTransaction.findOne({ where: { reversal_of_id: id }, transaction: t });
     if (reversal) throw new Error('Transaksi yang sudah dibalik tidak dapat diubah');
+    await assertPeriodOpen(trx.transaction_date, t);
 
     const fund = await getFundById(trx.fund_account_id, t);
     
@@ -170,6 +228,9 @@ const updateManualTransaction = async (id, data) => {
     const newAmount = data.amount !== undefined ? Number(data.amount) : Number(trx.amount);
     const newType = data.type || trx.type;
     const newDescription = data.description ?? trx.description;
+    const newDate = data.transaction_date ?? trx.transaction_date;
+    const newCategory = data.category ?? trx.category;
+    await assertPeriodOpen(newDate, t);
     const rawHistory = typeof trx.edit_history === 'string'
       ? JSON.parse(trx.edit_history)
       : trx.edit_history;
@@ -185,6 +246,11 @@ const updateManualTransaction = async (id, data) => {
         category: trx.category,
         payment_method: trx.payment_method,
         reference_number: trx.reference_number,
+        tax_mapping_id: trx.tax_mapping_id,
+        tax_code: trx.tax_code,
+        tax_label: trx.tax_label,
+        tax_treatment: trx.tax_treatment,
+        tax_review_status: trx.tax_review_status,
       },
     });
 
@@ -195,16 +261,26 @@ const updateManualTransaction = async (id, data) => {
     if (finalBalance < 0) throw new Error('Saldo kas tidak mencukupi setelah penyesuaian ini');
 
     await fund.update({ balance: finalBalance }, { transaction: t });
+    const taxClassification = data.transaction_date !== undefined || data.category !== undefined
+      ? await getTaxClassification(newDate, newCategory, t)
+      : {
+        tax_mapping_id: trx.tax_mapping_id,
+        tax_code: trx.tax_code,
+        tax_label: trx.tax_label,
+        tax_treatment: trx.tax_treatment,
+        tax_review_status: trx.tax_review_status,
+      };
     await trx.update({
       amount: newAmount,
       type: newType,
       description: newDescription,
-      transaction_date: data.transaction_date ?? trx.transaction_date,
-      category: data.category ?? trx.category,
+      transaction_date: newDate,
+      category: newCategory,
       payment_method: data.payment_method === undefined ? trx.payment_method : data.payment_method,
       reference_number: data.reference_number === undefined ? trx.reference_number : data.reference_number,
       updated_by: data.actor_id || null,
       edit_history: editHistory,
+      ...taxClassification,
     }, { transaction: t });
 
     await t.commit();
@@ -234,6 +310,8 @@ const deleteManualTransaction = async (id, actorId = null, reason = null) => {
 
     const fund = await getFundById(trx.fund_account_id, t);
     const reverseType = trx.type === 'credit' ? 'debit' : 'credit';
+    const reversalDate = getBusinessDate();
+    await assertPeriodOpen(reversalDate, t);
     const newBalance = reverseType === 'debit'
       ? Number(fund.balance) - Number(trx.amount)
       : Number(fund.balance) + Number(trx.amount);
@@ -248,12 +326,18 @@ const deleteManualTransaction = async (id, actorId = null, reason = null) => {
       reference_type: 'manual',
       reference_id: trx.id,
       description: `Pembalikan transaksi #${trx.id}${reason ? `: ${reason}` : ''}`,
-      transaction_date: getBusinessDate(),
+      transaction_date: reversalDate,
       category: trx.category || 'lainnya',
       payment_method: trx.payment_method,
       is_cash_movement: trx.is_cash_movement,
       reversal_of_id: trx.id,
       created_by: actorId,
+      tax_mapping_id: trx.tax_mapping_id,
+      tax_code: trx.tax_code,
+      tax_label: trx.tax_label,
+      tax_treatment: trx.tax_treatment,
+      tax_review_status: trx.tax_review_status,
+      tax_review_note: trx.tax_review_note,
     }, { transaction: t });
 
     await t.commit();
@@ -273,6 +357,9 @@ const creditFundById = async (
   description,
   t
 ) => {
+  if (!t) return db.sequelize.transaction((transaction) => creditFundById(
+    fundAccountId, amount, referenceType, referenceId, description, transaction
+  ));
   const fund = await getFundById(fundAccountId, t);
   const newBalance = Number(fund.balance) + Number(amount);
   await fund.update({ balance: newBalance }, { transaction: t });
@@ -296,6 +383,14 @@ const getFundTransactions = async (fundAccountId, page = 1, limit = 20) => {
   const fund = await getFundById(fundAccountId);
   const { count, rows } = await FundTransaction.findAndCountAll({
     where: { fund_account_id: fundAccountId },
+    include: [{
+      model: db.FinancialEvidence,
+      as: 'evidence',
+      attributes: ['id', 'original_name', 'mime_type', 'file_size', 'createdAt'],
+      where: { deleted_at: null },
+      required: false,
+    }],
+    distinct: true,
     order: [['transaction_date', 'DESC'], ['id', 'DESC']],
     limit: safeLimit,
     offset,
@@ -332,7 +427,17 @@ const getTransactions = async (filters = {}) => {
 
   const { count, rows } = await FundTransaction.findAndCountAll({
     where,
-    include: [{ model: FundAccount, as: 'fundAccount', attributes: ['id', 'name', 'fund_type'] }],
+    include: [
+      { model: FundAccount, as: 'fundAccount', attributes: ['id', 'name', 'fund_type'] },
+      {
+        model: db.FinancialEvidence,
+        as: 'evidence',
+        attributes: ['id', 'original_name', 'mime_type', 'file_size', 'createdAt'],
+        where: { deleted_at: null },
+        required: false,
+      },
+    ],
+    distinct: true,
     order: [['transaction_date', 'DESC'], ['id', 'DESC']],
     limit,
     offset: (page - 1) * limit,
@@ -381,4 +486,6 @@ module.exports = {
   getFundTransactions,
   getTransactions,
   getCashFlowSummary,
+  assertPeriodOpen,
+  getTaxClassification,
 };
