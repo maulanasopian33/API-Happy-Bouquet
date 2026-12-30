@@ -21,10 +21,10 @@ const allocateProfitSchema = z.object({
 
 const getAllOrders = async (req, res) => {
   try {
-    const page = Number(req.query.page) || 1;
-    const limit = Number(req.query.limit) || 20;
+    const page = z.coerce.number().int().min(1).max(1000000).catch(1).parse(req.query.page);
+    const limit = z.coerce.number().int().min(1).max(100).catch(20).parse(req.query.limit);
     const customerId = req.query.customer_id ? Number(req.query.customer_id) : undefined;
-    const data = await orderService.getAllOrders(page, limit, customerId);
+    const data = await orderService.getAllOrders(page, limit, customerId, req.query);
     return successResponse(res, 'Daftar order berhasil diambil', data);
   } catch (err) {
     return errorResponse(res, err.message);
@@ -33,7 +33,7 @@ const getAllOrders = async (req, res) => {
 
 const getOrderById = async (req, res) => {
   try {
-    const order = await orderService.getOrderById(Number(req.params.id));
+    const order = await orderService.getOrderById(req.params.id);
     return successResponse(res, 'Order berhasil diambil', order);
   } catch (err) {
     return errorResponse(res, err.message, null, 404);
@@ -53,10 +53,24 @@ const createOrder = async (req, res) => {
 
 const confirmPayment = async (req, res) => {
   try {
-    const order = await orderService.confirmPayment(Number(req.params.id));
-    return successResponse(res, 'Pembayaran berhasil dikonfirmasi. Biaya produksi & kas otomatis diperbarui.', order);
+    const order = await orderService.confirmPayment(req.params.id);
+    const message = order.is_public
+      ? order.payment_status === 'partial'
+        ? 'Pembayaran awal dikonfirmasi. Sisa pembayaran masih perlu dilunasi.'
+        : 'Pembayaran pesanan publik berhasil dikonfirmasi.'
+      : 'Pembayaran berhasil dikonfirmasi. Biaya produksi & kas otomatis diperbarui.';
+    return successResponse(res, message, order);
   } catch (err) {
-    return errorResponse(res, err.message, null, 400);
+    return errorResponse(res, err.message, null, err.statusCode || 400);
+  }
+};
+
+const confirmRemainingPayment = async (req, res) => {
+  try {
+    const order = await orderService.confirmRemainingPayment(req.params.id);
+    return successResponse(res, 'Sisa pembayaran pesanan publik berhasil dikonfirmasi.', order);
+  } catch (err) {
+    return errorResponse(res, err.message, null, err.statusCode || 400);
   }
 };
 
@@ -65,11 +79,11 @@ const updateOrderStatus = async (req, res) => {
     const allowedStatus = ['in_production', 'completed', 'cancelled'];
     const statusSchema = z.object({ status: z.enum(allowedStatus) });
     const { status } = statusSchema.parse(req.body);
-    const order = await orderService.updateOrderStatus(Number(req.params.id), status);
+    const order = await orderService.updateOrderStatus(req.params.id, status);
     return successResponse(res, `Status order diperbarui menjadi "${status}"`, order);
   } catch (err) {
     if (err.name === 'ZodError') return validationErrorResponse(res, err, 'Status tidak valid', 422);
-    return errorResponse(res, err.message, null, 400);
+    return errorResponse(res, err.message, null, err.statusCode || 400);
   }
 };
 
@@ -107,6 +121,7 @@ module.exports = {
   getOrderById,
   createOrder,
   confirmPayment,
+  confirmRemainingPayment,
   updateOrderStatus,
   payWorkerFees,
   getOrderProfit,

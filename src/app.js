@@ -31,7 +31,8 @@ app.use((req, res, next) => {
       headers['Access-Control-Allow-Origin'] = '*';
     }
     headers['Access-Control-Allow-Methods'] = 'GET, POST, PUT, PATCH, DELETE, OPTIONS';
-    headers['Access-Control-Allow-Headers'] = 'Content-Type, Authorization, X-Requested-With, Accept, Origin, X-CSRF-Token';
+    headers['Access-Control-Allow-Headers'] =
+      'Content-Type, Authorization, X-Requested-With, Accept, Origin, X-CSRF-Token, Idempotency-Key';
     headers['Access-Control-Max-Age'] = '86400';
   }
 

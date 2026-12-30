@@ -1,104 +1,132 @@
-const db = require('../models');
 const logger = require('../utils/logger');
+const db = require('../models');
 const { successResponse, errorResponse, validationErrorResponse } = require('../utils/response');
+const publicOrderService = require('../services/publicOrderService');
 const { z } = require('zod');
 
-const PublicOrder = db.PublicOrder;
-
-// Buat nomor pesanan format HB-DDMMYY-XXXX
-const generateOrderNumber = () => {
-  const d = new Date();
-  const dd = String(d.getDate()).padStart(2, '0');
-  const mm = String(d.getMonth() + 1).padStart(2, '0');
-  const yy = String(d.getFullYear()).slice(-2);
-  const rand = String(Math.floor(1000 + Math.random() * 9000)); // 4 digit
-  return `HB-${dd}${mm}${yy}-${rand}`;
+const deliverySlots = ['Pagi (09.00–12.00)', 'Siang (13.00–16.00)', 'Sore (17.00–20.00)'];
+const validDate = (value) => {
+  const date = new Date(`${value}T00:00:00.000Z`);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
 };
 
 const createPublicOrderSchema = z.object({
-  customer_name: z.string().min(2, 'Nama minimal 2 karakter').max(255),
-  customer_phone: z.string().min(8, 'Nomor telepon tidak valid').max(30),
-  delivery_address: z.string().max(500).optional(),
-  delivery_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Format tanggal: YYYY-MM-DD').optional(),
+  idempotency_key: z.string().min(16).max(64).optional(),
+  customer_name: z.string().trim().min(2, 'Nama minimal 2 karakter').max(255),
+  customer_phone: z.string().regex(/^(?:\+?62|0)8\d{8,11}$/, 'Nomor telepon tidak valid'),
+  delivery_address: z.string().trim().max(500).optional(),
+  delivery_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(validDate, 'Tanggal tidak valid').optional(),
+  delivery_slot: z.enum(deliverySlots).optional(),
   notes: z.string().max(1000).optional(),
+  shipping_option_id: z.number().int().positive().optional(),
+  payment_method_id: z.string().min(1).max(100).optional(),
   items: z.array(
     z.object({
-      name: z.string().min(1).max(255),
-      qty: z.number().int().min(1),
-      price: z.number().min(0),
+      product_id: z.number().int().positive(),
+      qty: z.number().int().min(1).max(100),
+      variants: z.record(z.string(), z.string()).default({}),
+      greeting: z.string().max(500).optional(),
     })
-  ).min(1, 'Minimal 1 item'),
-  payment_type: z.enum(['dp', 'full']).default('dp'),
-  // Asal channel order: web storefront default 'Web'; enum mencegah nilai liar masuk DB
+  ).min(1, 'Minimal 1 item').max(50),
   channel: z.enum(['Web', 'WhatsApp', 'Shopee', 'TikTok']).default('Web'),
+}).superRefine((data, ctx) => {
+  if (data.channel === 'Web') {
+    if (!data.delivery_address) {
+      ctx.addIssue({ code: 'custom', path: ['delivery_address'], message: 'Alamat pengiriman wajib diisi.' });
+    }
+    if (!data.delivery_date) {
+      ctx.addIssue({ code: 'custom', path: ['delivery_date'], message: 'Tanggal pengiriman wajib diisi.' });
+    }
+    if (!data.delivery_slot) {
+      ctx.addIssue({ code: 'custom', path: ['delivery_slot'], message: 'Slot waktu wajib dipilih.' });
+    }
+  }
 });
 
-// POST /api/orders/public — buat pesanan dari web storefront (tanpa auth)
 const createPublicOrder = async (req, res) => {
   try {
     const data = createPublicOrderSchema.parse(req.body);
-    const order_number = generateOrderNumber();
-    const total_price = data.items.reduce((sum, i) => sum + i.price * i.qty, 0);
-
-    const order = await PublicOrder.create({
-      order_number,
-      customer_name: data.customer_name,
-      customer_phone: data.customer_phone,
-      delivery_address: data.delivery_address || null,
-      delivery_date: data.delivery_date || null,
-      notes: data.notes || null,
-      items: data.items,
-      total_price,
-      payment_type: data.payment_type,
-      channel: data.channel,
-      status: 'pending_payment',
-    });
-
-    logger.info('Pesanan publik masuk dari web', { order_number, total_price });
-
-    // Broadcast realtime SSE ke Panel Admin (semua admin yang sedang aktif)
-    try {
-      const { broadcastSSE } = require('../services/notificationService');
-      broadcastSSE(null, 'notification', {
-        body: `Pesanan baru #${order_number} (${data.customer_name}) masuk via ${data.channel}!`,
-        order_number,
-        channel: data.channel,
-        customer_name: data.customer_name,
-        total_price,
-      });
-    } catch (notifErr) {
-      logger.warn('Gagal broadcast SSE pesanan baru publik:', notifErr.message);
+    const headerKey = req.get('Idempotency-Key');
+    if (headerKey && data.idempotency_key && headerKey !== data.idempotency_key) {
+      return errorResponse(res, 'Kunci checkout pada header dan isi pesanan berbeda.', null, 422);
+    }
+    const idempotencyKey = headerKey || data.idempotency_key;
+    if (!idempotencyKey || idempotencyKey.length < 16 || idempotencyKey.length > 64) {
+      return errorResponse(res, 'Kunci checkout tidak valid. Muat ulang halaman dan coba kembali.', null, 422);
     }
 
-    return successResponse(res, 'Pesanan berhasil diterima', { order_number }, 201);
+    const result = await publicOrderService.createPublicOrder(data, idempotencyKey);
+    const { order } = result;
+    const rawItems = typeof order.items === 'string' ? JSON.parse(order.items) : (order.items || []);
+    if (result.created) {
+      logger.info('Pesanan publik masuk', {
+        order_number: order.order_number,
+        subtotal_price: order.subtotal_price,
+        shipping_cost: order.shipping_cost,
+      });
+
+      try {
+        const { broadcastSSE } = require('../services/notificationService');
+        broadcastSSE(null, 'notification', {
+          body: `Pesanan baru #${order.order_number} (${order.customer_name}) masuk via ${order.channel}!`,
+          order_number: order.order_number,
+          channel: order.channel,
+          customer_name: order.customer_name,
+          total_price: order.total_price,
+        });
+      } catch (notificationError) {
+        logger.warn('Gagal broadcast SSE pesanan baru publik:', notificationError.message);
+      }
+    }
+
+    return successResponse(
+      res,
+      result.created ? 'Pesanan berhasil diterima' : 'Pesanan sebelumnya berhasil dipulihkan',
+      {
+        order_number: order.order_number,
+        reservation_expires_at: order.reservation_expires_at,
+        subtotal_price: Number(order.subtotal_price),
+        shipping_cost: Number(order.shipping_cost),
+        shipping_option_name: order.shipping_option_name,
+        total_price: Number(order.total_price),
+        amount_due_now: Number(order.amount_due_now),
+        remaining_amount: Number(order.remaining_amount),
+        paid_amount: Number(order.paid_amount),
+        payment_status: order.payment_status,
+        items: rawItems.map((item) => ({
+          product_id: item.product_id,
+          name: item.name,
+          qty: item.qty,
+          price: Number(item.price),
+          variants: item.variants || {},
+          greeting: item.greeting || null,
+        })),
+        status: order.status,
+        idempotent_replay: !result.created,
+      },
+      result.created ? 201 : 200
+    );
   } catch (err) {
     if (err.name === 'ZodError') return validationErrorResponse(res, err, 'Data pesanan tidak valid', 422);
+    if (err.name === 'PublicOrderError') return errorResponse(res, err.message, null, err.statusCode);
     logger.error('Gagal membuat pesanan publik', { error: err.message });
-    return errorResponse(res, 'Gagal menyimpan pesanan, silakan coba lagi');
+    return errorResponse(res, 'Gagal menyimpan pesanan, silakan coba lagi.', null, 500);
   }
 };
 
-// GET /api/orders/track/:orderNumber — cek status pesanan (tanpa auth, data publik saja)
 const getPublicOrderTracking = async (req, res) => {
   try {
     const { orderNumber } = req.params;
-    // Validasi format dasar untuk mencegah query DB sembarangan
     if (!/^HB-\d{6}-\d{4}$/.test(orderNumber)) {
-      return res.status(404).json({ status: false, message: 'Pesanan tidak ditemukan' });
+      return errorResponse(res, 'Pesanan tidak ditemukan', null, 404);
     }
 
-    const order = await PublicOrder.findOne({ where: { order_number: orderNumber } });
-    if (!order) return res.status(404).json({ status: false, message: 'Pesanan tidak ditemukan' });
+    const order = await db.PublicOrder.findOne({ where: { order_number: orderNumber } });
+    if (!order) return errorResponse(res, 'Pesanan tidak ditemukan', null, 404);
 
-    // Masking nama: tampilkan 3 karakter pertama + ***
     const maskedName = order.customer_name.slice(0, 3) + '***';
-
-    // Items: hanya nama & qty (tidak expose harga)
-    // SQLite menyimpan JSON sebagai string — parse jika perlu
     const rawItems = typeof order.items === 'string' ? JSON.parse(order.items) : (order.items || []);
-    const publicItems = rawItems.map((i) => ({ name: i.name, qty: i.qty }));
-
-    // Tahap status tracking
+    const publicItems = rawItems.map((item) => ({ name: item.name, qty: item.qty }));
     const statusSteps = ['pending_payment', 'confirmed', 'in_production', 'completed'];
     const currentIndex = statusSteps.indexOf(order.status);
 
@@ -108,23 +136,25 @@ const getPublicOrderTracking = async (req, res) => {
       status: order.status,
       channel: order.channel,
       delivery_date: order.delivery_date,
+      delivery_slot: order.delivery_slot,
+      expired: order.status === 'cancelled' && order.reservation_expires_at && new Date(order.reservation_expires_at) <= new Date(),
       created_at: order.createdAt,
       items: publicItems,
-      // shortcut: step label statis, ganti dengan tabel TrackingSteps jika dibutuhkan audit trail
-      tracking_steps: statusSteps.map((s, i) => ({
-        status: s,
+      cancelled: order.status === 'cancelled',
+      tracking_steps: statusSteps.map((status, index) => ({
+        status,
         label: {
           pending_payment: 'Menunggu Pembayaran',
           confirmed: 'Pesanan Dikonfirmasi',
           in_production: 'Sedang Dibuat',
           completed: 'Siap / Terkirim',
-        }[s],
-        done: i <= currentIndex && order.status !== 'cancelled',
+        }[status],
+        done: index <= currentIndex && order.status !== 'cancelled',
       })),
     });
   } catch (err) {
     logger.error('Gagal mengambil tracking pesanan publik', { error: err.message });
-    return errorResponse(res, 'Gagal mengambil data pesanan');
+    return errorResponse(res, 'Gagal mengambil data pesanan', null, 500);
   }
 };
 

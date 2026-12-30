@@ -41,6 +41,9 @@ router.post('/', authenticateToken, adminOnly, ctrl.createOrder);
 // PATCH /api/orders/:id/confirm-payment  — konfirmasi pembayaran (admin)
 router.patch('/:id/confirm-payment', authenticateToken, adminOnly, ctrl.confirmPayment);
 
+// PATCH /api/orders/:id/confirm-remaining-payment — konfirmasi pelunasan pesanan publik
+router.patch('/:id/confirm-remaining-payment', authenticateToken, adminOnly, ctrl.confirmRemainingPayment);
+
 // PATCH /api/orders/:id/status           — update status produksi
 router.patch('/:id/status', authenticateToken, adminOnly, ctrl.updateOrderStatus);
 

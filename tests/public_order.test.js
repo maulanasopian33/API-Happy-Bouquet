@@ -1,72 +1,299 @@
 const request = require('supertest');
 const app = require('../src/app');
 const db = require('../src/models');
+const publicOrderService = require('../src/services/publicOrderService');
+const orderService = require('../src/services/orderService');
 
-// Bersihkan tabel PublicOrders sebelum tiap test
+let product;
+let productSequence = 0;
+
+const nextDeliveryDate = () =>
+  new Date(Date.now() + 7 * 3600000 + 86400000).toISOString().slice(0, 10);
+
 beforeEach(async () => {
   await db.sequelize.sync({ force: false });
   await db.PublicOrder.destroy({ where: {}, truncate: true });
+  await db.StoreSetting.upsert({
+    key: 'shipping_options',
+    value: JSON.stringify([{ id: 1, name: 'Kurir standar', cost: 15000, is_active: true }]),
+  });
+  await db.StoreSetting.upsert({
+    key: 'payment_methods_config',
+    value: JSON.stringify([{ id: 'dp_50', name: 'DP 50%', rate: 0.5, is_active: true }]),
+  });
+  productSequence += 1;
+  product = await db.Product.create({
+    name: 'Buket Mawar Test',
+    slug: `public-order-test-${Date.now()}-${productSequence}`,
+    price: 350000,
+    is_active: true,
+    stock: 5,
+    type: 'ready',
+  });
 });
 
 afterAll(async () => {
   await db.sequelize.close();
 });
 
-describe('POST /api/orders/public — buat pesanan dari web', () => {
-  const validPayload = {
-    customer_name: 'Budi Santoso',
-    customer_phone: '081234567890',
-    delivery_address: 'Jl. Melati No. 5',
-    items: [{ name: 'Buket Mawar Merah', qty: 1, price: 350000 }],
-    payment_type: 'dp',
-  };
+const validPayload = (overrides = {}) => ({
+  idempotency_key: 'public-order-idempotency-0001',
+  channel: 'Web',
+  customer_name: 'Budi Santoso',
+  customer_phone: '081234567890',
+  delivery_address: 'Jl. Melati No. 5',
+  delivery_date: nextDeliveryDate(),
+  delivery_slot: 'Pagi (09.00–12.00)',
+  shipping_option_id: 1,
+  payment_method_id: 'dp_50',
+  items: [{ product_id: product.id, qty: 1 }],
+  payment_type: 'full',
+  ...overrides,
+});
 
-  it('berhasil buat pesanan, return order_number format HB-DDMMYY-XXXX', async () => {
-    const res = await request(app).post('/api/orders/public').send(validPayload);
+describe('POST /api/orders/public', () => {
+  it('mengizinkan preflight CORS untuk header idempotensi checkout', async () => {
+    const res = await request(app)
+      .options('/api/orders/public')
+      .set('Origin', 'https://happybouquet.web.id')
+      .set('Access-Control-Request-Method', 'POST')
+      .set('Access-Control-Request-Headers', 'content-type,idempotency-key,x-requested-with');
+
+    expect(res.status).toBe(204);
+    expect(res.headers['access-control-allow-headers']).toContain('Idempotency-Key');
+    expect(res.headers['access-control-allow-headers']).toContain('X-Requested-With');
+  });
+
+  it('membuat pesanan dengan harga produk, ongkir, dan nominal DP dari server', async () => {
+    const res = await request(app).post('/api/orders/public').send(validPayload());
+
     expect(res.status).toBe(201);
     expect(res.body.data.order_number).toMatch(/^HB-\d{6}-\d{4}$/);
+    expect(Date.parse(res.body.data.reservation_expires_at)).toBeGreaterThan(Date.now());
+    expect(res.body.data.subtotal_price).toBe(350000);
+    expect(res.body.data.shipping_cost).toBe(15000);
+    expect(res.body.data.total_price).toBe(365000);
+    expect(res.body.data.amount_due_now).toBe(182500);
+    expect(res.body.data.remaining_amount).toBe(182500);
+    expect(res.body.data.payment_status).toBe('unpaid');
+    expect(res.body.data.items[0]).toMatchObject({
+      product_id: product.id,
+      name: product.name,
+      qty: 1,
+      price: 350000,
+    });
+    expect((await db.Product.findByPk(product.id)).stock).toBe(4);
   });
 
-  it('tolak jika customer_name kosong', async () => {
-    const res = await request(app).post('/api/orders/public').send({ ...validPayload, customer_name: '' });
-    expect(res.status).toBe(422);
+  it('menolak nama kosong dan keranjang kosong', async () => {
+    const invalidName = await request(app).post('/api/orders/public').send(validPayload({ customer_name: '' }));
+    const emptyItems = await request(app).post('/api/orders/public').send(validPayload({ items: [] }));
+
+    expect(invalidName.status).toBe(422);
+    expect(emptyItems.status).toBe(422);
   });
 
-  it('tolak jika items kosong', async () => {
-    const res = await request(app).post('/api/orders/public').send({ ...validPayload, items: [] });
-    expect(res.status).toBe(422);
+  it('mengabaikan nama/harga item dari klien dan menghitung modifier varian dari katalog', async () => {
+    await product.update({
+      variants: { sizes: [{ name: 'Besar', priceModifier: 50000 }] },
+    });
+    const res = await request(app).post('/api/orders/public').send(validPayload({
+      items: [{ product_id: product.id, qty: 1, variants: { 'Ukuran buket': 'Besar' }, name: 'Harga palsu', price: 1 }],
+      idempotency_key: 'public-order-idempotency-0002',
+    }));
+
+    expect(res.status).toBe(201);
+    expect(res.body.data.items[0].name).toBe(product.name);
+    expect(res.body.data.items[0].price).toBe(400000);
+    expect(res.body.data.subtotal_price).toBe(400000);
+  });
+
+  it('menolak stok kurang termasuk kuantitas lintas baris', async () => {
+    const res = await request(app).post('/api/orders/public').send(validPayload({
+      items: [
+        { product_id: product.id, qty: 3 },
+        { product_id: product.id, qty: 3 },
+      ],
+    }));
+
+    expect(res.status).toBe(409);
+    expect((await db.Product.findByPk(product.id)).stock).toBe(5);
+  });
+
+  it('mengembalikan pesanan sama pada retry dan tidak mengurangi stok dua kali', async () => {
+    const payload = validPayload();
+    const [first, retry] = await Promise.all([
+      request(app).post('/api/orders/public').send(payload),
+      request(app).post('/api/orders/public').send(payload),
+    ]);
+    const created = [first, retry].find((response) => response.status === 201);
+    const replay = [first, retry].find((response) => response.status === 200);
+
+    expect([first.status, retry.status].sort()).toEqual([200, 201]);
+    expect(replay.body.data.order_number).toBe(created.body.data.order_number);
+    expect(replay.body.data.idempotent_replay).toBe(true);
+    expect((await db.Product.findByPk(product.id)).stock).toBe(4);
+  });
+
+  it('menolak pemakaian idempotency key yang sama untuk payload berbeda', async () => {
+    const payload = validPayload();
+    await request(app).post('/api/orders/public').send(payload);
+    const retry = await request(app).post('/api/orders/public').send({
+      ...payload,
+      customer_name: 'Nama berbeda',
+    });
+
+    expect(retry.status).toBe(409);
+  });
+
+  it('mengembalikan stok tepat satu kali saat pesanan dibatalkan', async () => {
+    const created = await publicOrderService.createPublicOrder(validPayload(), 'public-order-idempotency-0003');
+    expect((await db.Product.findByPk(product.id)).stock).toBe(4);
+
+    await publicOrderService.transitionPublicOrder(created.order.order_number, 'cancelled');
+    await publicOrderService.transitionPublicOrder(created.order.order_number, 'cancelled');
+
+    expect((await db.Product.findByPk(product.id)).stock).toBe(5);
+  });
+
+  it('membatalkan reservasi kedaluwarsa tepat satu kali dan mengizinkan checkout ulang', async () => {
+    const payload = validPayload({ idempotency_key: 'public-order-idempotency-0005' });
+    const created = await publicOrderService.createPublicOrder(payload, payload.idempotency_key);
+    await created.order.update({ reservation_expires_at: new Date(Date.now() - 1000) });
+
+    expect(await publicOrderService.expirePendingOrder(created.order.id)).toBe(true);
+    expect(await publicOrderService.expirePendingOrder(created.order.id)).toBe(false);
+    expect((await db.Product.findByPk(product.id)).stock).toBe(5);
+    expect((await db.PublicOrder.findByPk(created.order.id)).idempotency_key).toBeNull();
+
+    const replacement = await publicOrderService.createPublicOrder(payload, payload.idempotency_key);
+    expect(replacement.created).toBe(true);
+    expect((await db.Product.findByPk(product.id)).stock).toBe(4);
+  });
+
+  it('tidak melepas stok untuk pesanan yang telah dikonfirmasi', async () => {
+    const created = await publicOrderService.createPublicOrder(
+      validPayload({ idempotency_key: 'public-order-idempotency-0006' }),
+      'public-order-idempotency-0006'
+    );
+    await publicOrderService.confirmPayment(created.order.order_number);
+    await created.order.update({ reservation_expires_at: new Date(Date.now() - 1000) });
+
+    expect(await publicOrderService.expirePendingOrder(created.order.id)).toBe(false);
+    expect((await db.Product.findByPk(product.id)).stock).toBe(4);
+  });
+
+  it('menolak konfirmasi yang terlambat dan melepas reservasi tepat satu kali', async () => {
+    const created = await publicOrderService.createPublicOrder(
+      validPayload({ idempotency_key: 'public-order-idempotency-0007' }),
+      'public-order-idempotency-0007'
+    );
+    await created.order.update({ reservation_expires_at: new Date(Date.now() - 1000) });
+
+    await expect(publicOrderService.confirmPayment(created.order.order_number)).rejects.toMatchObject({
+      statusCode: 409,
+    });
+    const expired = await db.PublicOrder.findByPk(created.order.id);
+    expect(expired.status).toBe('cancelled');
+    expect(expired.idempotency_key).toBeNull();
+    expect((await db.Product.findByPk(product.id)).stock).toBe(5);
+  });
+
+  it('mengganti reservasi kedaluwarsa saat pelanggan mengulang checkout sebelum worker berjalan', async () => {
+    const payload = validPayload({ idempotency_key: 'public-order-idempotency-0008' });
+    const created = await publicOrderService.createPublicOrder(payload, payload.idempotency_key);
+    await created.order.update({ reservation_expires_at: new Date(Date.now() - 1000) });
+
+    const retry = await publicOrderService.createPublicOrder(payload, payload.idempotency_key);
+
+    expect(retry.created).toBe(true);
+    expect((await db.PublicOrder.findByPk(created.order.id)).status).toBe('cancelled');
+    expect((await db.Product.findByPk(product.id)).stock).toBe(4);
+  });
+
+  it('menegakkan urutan konfirmasi, produksi, dan selesai serta menolak pembatalan setelah pembayaran', async () => {
+    const created = await publicOrderService.createPublicOrder(validPayload(), 'public-order-idempotency-0004');
+    const publicDetail = await orderService.getOrderById(created.order.order_number);
+    expect(publicDetail.is_public).toBe(true);
+    expect(publicDetail.id).toBe(created.order.order_number);
+
+    await expect(publicOrderService.transitionPublicOrder(created.order.order_number, 'in_production'))
+      .rejects.toMatchObject({ statusCode: 409 });
+    await orderService.confirmPayment(created.order.order_number);
+    expect((await db.PublicOrder.findByPk(created.order.id)).payment_status).toBe('partial');
+    await expect(publicOrderService.transitionPublicOrder(created.order.order_number, 'cancelled'))
+      .rejects.toMatchObject({ statusCode: 409 });
+    await orderService.updateOrderStatus(created.order.order_number, 'in_production');
+    await expect(publicOrderService.transitionPublicOrder(created.order.order_number, 'completed'))
+      .rejects.toMatchObject({ statusCode: 409 });
+    await orderService.confirmRemainingPayment(created.order.order_number);
+    await orderService.updateOrderStatus(created.order.order_number, 'completed');
+
+    const completedOrder = await db.PublicOrder.findByPk(created.order.id);
+    expect(completedOrder.status).toBe('completed');
+    expect(completedOrder.payment_status).toBe('paid');
+    expect(Number(completedOrder.paid_amount)).toBe(365000);
+    expect((await db.Product.findByPk(product.id)).stock).toBe(4);
   });
 });
 
-describe('GET /api/orders/track/:orderNumber — cek status pesanan', () => {
-  it('404 jika format nomor salah', async () => {
-    const res = await request(app).get('/api/orders/track/INVALID-123');
-    expect(res.status).toBe(404);
+describe('GET /api/orders/track/:orderNumber', () => {
+  it('404 jika format atau nomor pesanan salah', async () => {
+    const invalidFormat = await request(app).get('/api/orders/track/INVALID-123');
+    const missingOrder = await request(app).get('/api/orders/track/HB-010101-9999');
+
+    expect(invalidFormat.status).toBe(404);
+    expect(missingOrder.status).toBe(404);
   });
 
-  it('404 jika nomor tidak ada di DB', async () => {
-    const res = await request(app).get('/api/orders/track/HB-010101-9999');
-    expect(res.status).toBe(404);
-  });
-
-  it('return data publik (masking nama, tanpa harga item)', async () => {
-    // Buat order dulu langsung ke DB
+  it('menampilkan status dan item tanpa mengekspos harga, kontak, atau alamat', async () => {
     await db.PublicOrder.create({
       order_number: 'HB-010125-1234',
       customer_name: 'Siti Rahayu',
       customer_phone: '082111222333',
-      items: [{ name: 'Buket Tulip', qty: 2, price: 200000 }],
+      delivery_address: 'Alamat pribadi',
+      items: [{ product_id: product.id, name: 'Buket Tulip', qty: 2, price: 200000 }],
       total_price: 400000,
+      subtotal_price: 400000,
       channel: 'Web',
       status: 'confirmed',
     });
 
     const res = await request(app).get('/api/orders/track/HB-010125-1234');
+
     expect(res.status).toBe(200);
     expect(res.body.data.customer_name).toBe('Sit***');
-    // Harga item tidak boleh terekspos
     expect(res.body.data.items[0].price).toBeUndefined();
     expect(res.body.data.items[0].name).toBe('Buket Tulip');
+    expect(res.body.data.customer_phone).toBeUndefined();
+    expect(res.body.data.delivery_address).toBeUndefined();
+  });
+
+  it('menandai pesanan yang dibatalkan otomatis karena reservasi kedaluwarsa', async () => {
+    const created = await publicOrderService.createPublicOrder(
+      validPayload({ idempotency_key: 'public-order-idempotency-0009' }),
+      'public-order-idempotency-0009'
+    );
+    await created.order.update({ reservation_expires_at: new Date(Date.now() - 1000) });
+    await publicOrderService.expirePendingOrder(created.order.id);
+
+    const res = await request(app).get('/api/orders/track/' + created.order.order_number);
+
+    expect(res.status).toBe(200);
+    expect(res.body.data.expired).toBe(true);
+    expect(res.body.data.cancelled).toBe(true);
   });
 });
 
+it('menerima kurir bertipe timestamp dan memisahkan halaman order publik dengan tepat', async () => {
+  const id = 1798656254123;
+  await db.StoreSetting.upsert({ key: 'shipping_options', value: JSON.stringify([{ id, name: 'Kurir baru', cost: 11000 }]) });
+  for (const key of ['kurir-uji-00000001','kurir-uji-00000002']) {
+    const result = await publicOrderService.createPublicOrder(validPayload({ shipping_option_id: id }), key);
+    expect(Number(result.order.shipping_option_id)).toBe(id);
+  }
+  const first = await orderService.getAllOrders(1, 1, null, {channel:'Web'});
+  const second = await orderService.getAllOrders(2, 1, null, {channel:'Web'});
+  expect(first.total).toBe(2);
+  expect(first.orders[0].id).not.toBe(second.orders[0].id);
+});

@@ -3,6 +3,7 @@ const logger = require('../utils/logger');
 const { creditFund, debitFund } = require('./fundService');
 const { createInvoice } = require('./invoiceService');
 const { sendInAppNotification, sendEmailNotification } = require('./notificationService');
+const publicOrderService = require('./publicOrderService');
 
 const Order = db.Order;
 const Product = db.Product;
@@ -58,70 +59,96 @@ const createOrder = async (data) => {
   return order;
 };
 
-const getAllOrders = async (page = 1, limit = 20, customerId) => {
+const publicDetail = (pub) => {
+  const rawItems = typeof pub.items === 'string' ? JSON.parse(pub.items) : (pub.items || []);
+  const isPaid = ['confirmed', 'in_production', 'completed'].includes(pub.status);
+  return {
+    id: pub.order_number,
+    public_order_id: pub.id,
+    order_code: pub.order_number,
+    customer_name: pub.customer_name,
+    customer_phone: pub.customer_phone,
+    delivery_address: pub.delivery_address,
+    delivery_date: pub.delivery_date,
+    delivery_slot: pub.delivery_slot,
+    reservation_expires_at: pub.reservation_expires_at,
+    payment_method_name: pub.payment_method_name,
+    total_price: pub.total_price,
+    subtotal_price: pub.subtotal_price,
+    shipping_cost: pub.shipping_cost,
+    shipping_option_name: pub.shipping_option_name,
+    amount_due_now: pub.amount_due_now,
+    remaining_amount: pub.remaining_amount,
+    paid_amount: pub.paid_amount,
+    status: pub.status === 'pending_payment' ? 'pending' : pub.status,
+    payment_status: pub.payment_status || (isPaid ? 'paid' : 'unpaid'),
+    channel: pub.channel || 'Web',
+    notes: pub.notes,
+    createdAt: pub.createdAt,
+    is_public: true,
+    items: rawItems,
+    costItems: [],
+  };
+};
+
+const getAllOrders = async (page = 1, limit = 20, customerId, filters = {}) => {
   const offset = (page - 1) * limit;
-  const where = {};
-  if (customerId) where.customer_id = customerId;
-  const { count, rows } = await Order.findAndCountAll({
-    where,
-    include: [
+  const today = new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10);
+  const status = String(filters.status || 'all');
+  const queue = {
+    partial: "payment_status = 'partial'",
+    today: "delivery_date = :today AND status NOT IN ('completed','cancelled')",
+    expiring: "status = 'pending' AND reservation_expires_at <= :until",
+  };
+  const conditions = [];
+  if (status !== 'all') conditions.push(Object.hasOwn(queue, status) ? queue[status] : 'status = :status');
+  if (filters.channel && filters.channel !== 'all') conditions.push('channel = :channel');
+  if (filters.q) conditions.push('(code LIKE :search OR customer_name LIKE :search)');
+  // Urutkan kedua tabel dahulu. Ambil detail hanya untuk ID pada halaman terpilih.
+  const source = `FROM (
+    SELECT o.id, 0 AS web, o.createdAt, o.order_code AS code, u.name AS customer_name,
+      IF(o.order_type='reseller','Reseller','Direct') AS channel, o.status, o.payment_status,
+      NULL AS delivery_date, NULL AS reservation_expires_at
+    FROM Orders o LEFT JOIN Users u ON o.customer_id=u.id
+    ${customerId ? 'WHERE o.customer_id = :customerId' : `UNION ALL
+    SELECT id, 1, createdAt, order_number, customer_name, channel,
+      IF(status='pending_payment','pending',status), payment_status, delivery_date, reservation_expires_at
+    FROM PublicOrders`}
+  ) AS merged ${conditions.length ? 'WHERE ' + conditions.join(' AND ') : ''}`;
+  const options = {
+    type: db.Sequelize.QueryTypes.SELECT,
+    replacements: { customerId: customerId || null, limit, offset, today, until: new Date(Date.now() + 3600000),
+      status, channel: String(filters.channel || ''), search: '%' + String(filters.q || '').slice(0,100) + '%' },
+  };
+  const [[{ total }], ids] = await Promise.all([
+    sequelize.query('SELECT COUNT(*) AS total ' + source, options),
+    sequelize.query('SELECT id, web ' + source + ' ORDER BY createdAt DESC, web DESC, id DESC LIMIT :limit OFFSET :offset', options),
+  ]);
+  const [standard, storefront] = await Promise.all([
+    Order.findAll({ where: { id: ids.filter(i => !i.web).map(i => i.id) }, include: [
       { model: Product, as: 'product' },
       { model: db.User, as: 'customer', attributes: ['id', 'name', 'email', 'phone'] },
-    ],
-    order: [['createdAt', 'DESC']],
-    limit,
-    offset,
-  });
-
-  const formattedOrders = rows.map((r) => {
-    const o = r.toJSON();
-    return {
-      ...o,
-      customer_name: o.customer ? o.customer.name : `Customer #${o.customer_id}`,
-      channel: o.channel || (o.order_type === 'reseller' ? 'Reseller' : 'Direct'),
-    };
-  });
-
-  // Jika tanpa filter customer khusus, sertakan juga pesanan publik storefront (Multi-Channel Ingestion)
-  let publicOrders = [];
-  if (!customerId && db.PublicOrder) {
-    try {
-      const pRows = await db.PublicOrder.findAll({
-        limit,
-        order: [['createdAt', 'DESC']],
-      });
-      publicOrders = pRows.map((p) => {
-        const rawItems = typeof p.items === 'string' ? JSON.parse(p.items) : (p.items || []);
-        return {
-          id: p.id,
-          order_code: p.order_number,
-          customer_id: null,
-          customer_name: p.customer_name,
-          customer_phone: p.customer_phone,
-          total_price: p.total_price,
-          status: p.status === 'pending_payment' ? 'pending' : p.status,
-          payment_status: p.status === 'pending_payment' ? 'unpaid' : 'paid',
-          channel: p.channel || 'Web',
-          notes: p.notes,
-          createdAt: p.createdAt,
-          is_public: true,
-          items: rawItems,
-        };
-      });
-    } catch (pErr) {
-      logger.warn('Gagal memuat PublicOrders di getAllOrders:', pErr.message);
-    }
+    ] }),
+    db.PublicOrder.findAll({ where: { id: ids.filter(i => i.web).map(i => i.id) } }),
+  ]);
+  const rows = new Map();
+  for (const row of standard) {
+    const o = row.toJSON();
+    rows.set('0:' + o.id, { ...o, customer_name: o.customer?.name || 'Customer #' + o.customer_id,
+      channel: o.order_type === 'reseller' ? 'Reseller' : 'Direct' });
   }
-
-  const combined = [...publicOrders, ...formattedOrders]
-    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
-    .slice(0, limit);
-
-  const totalAll = count + publicOrders.length;
-  return { orders: combined, total: totalAll, page, totalPages: Math.ceil(totalAll / limit) };
+  for (const p of storefront) rows.set('1:' + p.id, publicDetail(p));
+  return { orders: ids.map(i => rows.get(i.web + ':' + i.id)).filter(Boolean),
+    total: Number(total), page, totalPages: Math.ceil(total / limit) };
 };
 
 const getOrderById = async (id) => {
+  if (typeof id === 'string' && /^HB-\d{6}-\d{4}$/.test(id)) {
+    const pub = await db.PublicOrder.findOne({ where: { order_number: id } });
+    if (!pub) throw new Error('Order tidak ditemukan');
+    return publicDetail(pub);
+  }
+
   const order = await Order.findByPk(id, {
     include: [
       { model: Product, as: 'product' },
@@ -129,35 +156,15 @@ const getOrderById = async (id) => {
       { model: OrderCostItem, as: 'costItems' },
     ],
   });
-  if (!order) {
-    if (db.PublicOrder) {
-      const pub = await db.PublicOrder.findByPk(id);
-      if (pub) {
-        const rawItems = typeof pub.items === 'string' ? JSON.parse(pub.items) : (pub.items || []);
-        return {
-          id: pub.id,
-          order_code: pub.order_number,
-          customer_name: pub.customer_name,
-          customer_phone: pub.customer_phone,
-          delivery_address: pub.delivery_address,
-          total_price: pub.total_price,
-          status: pub.status === 'pending_payment' ? 'pending' : pub.status,
-          payment_status: pub.status === 'pending_payment' ? 'unpaid' : 'paid',
-          channel: pub.channel || 'Web',
-          notes: pub.notes,
-          createdAt: pub.createdAt,
-          is_public: true,
-          items: rawItems,
-          costItems: [],
-        };
-      }
-    }
-    throw new Error('Order tidak ditemukan');
-  }
+  if (!order) throw new Error('Order tidak ditemukan');
   return order;
 };
 
 const confirmPayment = async (orderId) => {
+  if (typeof orderId === 'string' && /^HB-\d{6}-\d{4}$/.test(orderId)) {
+    await publicOrderService.confirmPayment(orderId);
+    return getOrderById(orderId);
+  }
   const t = await sequelize.transaction();
   try {
     const order = await Order.findByPk(orderId, {
@@ -286,7 +293,19 @@ const confirmPayment = async (orderId) => {
   }
 };
 
+const confirmRemainingPayment = async (orderId) => {
+  if (typeof orderId !== 'string' || !/^HB-\d{6}-\d{4}$/.test(orderId)) {
+    throw new Error('Konfirmasi sisa pembayaran hanya tersedia untuk pesanan publik.');
+  }
+  await publicOrderService.confirmRemainingPayment(orderId);
+  return getOrderById(orderId);
+};
+
 const updateOrderStatus = async (orderId, status) => {
+  if (typeof orderId === 'string' && /^HB-\d{6}-\d{4}$/.test(orderId)) {
+    await publicOrderService.transitionPublicOrder(orderId, status);
+    return getOrderById(orderId);
+  }
   const t = await sequelize.transaction();
   try {
     const order = await Order.findByPk(orderId, { transaction: t });
@@ -399,6 +418,7 @@ module.exports = {
   getAllOrders,
   getOrderById,
   confirmPayment,
+  confirmRemainingPayment,
   updateOrderStatus,
   payWorkerFees,
 };

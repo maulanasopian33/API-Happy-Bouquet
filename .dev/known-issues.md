@@ -1,5 +1,7 @@
 # Known Issues & Tech Debt
 
+- [CR-0014] Tuntaskan CR-0013 dengan reservasi 24 jam, retry transaksi, ID kurir BIGINT dan paginasi gabungan. Dua puluh tes pesanan lulus. Jalankan migrasi sebelum rilis.
+
 - [CR-0014] Tetapkan spesifikasi lintas repo serta kriteria penerimaan checkout, jurnal, SEO, GEO dan pengujian. Catatan CR-0013 sebelumnya tetap dipertahankan.
 
 - [ ] (Audit 2026-12-31) Checkout publik mengalami deadlock pada pengulangan serentak dan ID kurir baru melebihi INTEGER. Daftar admin mengulang order publik, detail panel mengubah nomor HB menjadi NaN, dan aksi pelunasan belum ada. Bukti lama menghalangi pembelian berikutnya.

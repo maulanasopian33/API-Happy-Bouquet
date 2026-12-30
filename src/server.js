@@ -9,6 +9,7 @@ const logger = require('./utils/logger');
 const { createServer } = require('http');
 const { initSocket } = require('./socket');
 const { initAnalyticsWorker } = require('./workers/analyticsWorker');
+const { initPublicOrderWorker } = require('./workers/publicOrderWorker');
 
 const PORT = process.env.PORT || 3000;
 
@@ -19,6 +20,7 @@ const startServer = async () => {
     const server = createServer(app);
     initSocket(server);
     initAnalyticsWorker();
+    initPublicOrderWorker();
 
     server.listen(PORT, () => {
       logger.info(`Server is running on port ${PORT}`);
