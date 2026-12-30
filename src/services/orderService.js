@@ -86,6 +86,12 @@ const publicDetail = (pub) => {
     notes: pub.notes,
     createdAt: pub.createdAt,
     is_public: true,
+    recipient: pub.commerce?.recipient,
+    reminders: pub.commerce?.reminders,
+    finalized: pub.commerce?.finalized,
+    payments: pub.commerce?.payments || [],
+    refund_reason: pub.commerce?.reason,
+    promo: pub.commerce?.promo,
     items: rawItems,
     costItems: [],
   };
@@ -160,9 +166,9 @@ const getOrderById = async (id) => {
   return order;
 };
 
-const confirmPayment = async (orderId) => {
+const confirmPayment = async (orderId, actor) => {
   if (typeof orderId === 'string' && /^HB-\d{6}-\d{4}$/.test(orderId)) {
-    await publicOrderService.confirmPayment(orderId);
+    await publicOrderService.confirmPayment(orderId, actor);
     return getOrderById(orderId);
   }
   const t = await sequelize.transaction();
@@ -293,11 +299,11 @@ const confirmPayment = async (orderId) => {
   }
 };
 
-const confirmRemainingPayment = async (orderId) => {
+const confirmRemainingPayment = async (orderId, actor) => {
   if (typeof orderId !== 'string' || !/^HB-\d{6}-\d{4}$/.test(orderId)) {
     throw new Error('Konfirmasi sisa pembayaran hanya tersedia untuk pesanan publik.');
   }
-  await publicOrderService.confirmRemainingPayment(orderId);
+  await publicOrderService.confirmRemainingPayment(orderId, actor);
   return getOrderById(orderId);
 };
 

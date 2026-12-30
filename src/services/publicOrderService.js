@@ -337,7 +337,45 @@ const expirePendingOrder = async (orderId, now = new Date()) =>
     return true;
   });
 
-const transitionPublicOrder = async (orderNumber, nextStatus) => {
+const recordPayment = async (order, amount, type, actor, t) => {
+  const { creditFund, debitFund } = require('./fundService');
+  const move = type === 'refund' ? debitFund : creditFund;
+  if (amount > 0) await move('capital', amount, 'public_order', order.id, type + ' ' + order.order_number, t);
+  const details = order.commerce || {};
+  const event = { type, amount, actor, at: new Date().toISOString() };
+  return { ...details, payments: [...(details.payments || []), event] };
+};
+
+const editPublicOrder = (number, data, actor) => sequelize.transaction(async transaction => {
+  const order = await PublicOrder.findOne({
+    where: { order_number: number }, transaction, lock: transaction.LOCK.UPDATE,
+  });
+  if (!order) throw new PublicOrderError('Pesanan tidak ditemukan.', 404);
+  if (data.action === 'refund') {
+    if (!['confirmed', 'in_production'].includes(order.status) || Number(order.paid_amount) <= 0) {
+      throw new PublicOrderError('Tidak ada pembayaran aktif yang dapat dikembalikan.', 409);
+    }
+    const commerce = await recordPayment(order, Number(order.paid_amount), 'refund', actor, transaction);
+    if (data.restock) await restoreOrderStock(order, transaction);
+    return order.update({
+      commerce: { ...commerce, reason: data.reason, restock: data.restock },
+      status: 'cancelled', payment_status: 'refunded', paid_amount: 0, remaining_amount: 0,
+    }, { transaction });
+  }
+  if (order.status !== 'pending_payment' || (order.reservation_expires_at && order.reservation_expires_at <= new Date())) {
+    throw new PublicOrderError('Ongkir hanya bisa diubah sebelum pembayaran dan batas waktu.', 409);
+  }
+  const total = cents(order.total_price) - cents(order.shipping_cost) + cents(data.shipping_cost);
+  const due = Math.round(total * Number(order.payment_rate));
+  return order.update({
+    delivery_address: data.delivery_address, shipping_cost: data.shipping_cost,
+    shipping_option_name: data.shipping_option_name, total_price: total / 100,
+    amount_due_now: due / 100, remaining_amount: (total - due) / 100,
+    commerce: { ...order.commerce, finalized: { actor, at: new Date().toISOString() } },
+  }, { transaction });
+});
+
+const transitionPublicOrder = async (orderNumber, nextStatus, actor) => {
   const result = await sequelize.transaction(async (transaction) => {
     const order = await PublicOrder.findOne({
       where: { order_number: orderNumber },
@@ -379,6 +417,7 @@ const transitionPublicOrder = async (orderNumber, nextStatus) => {
     const updates = { status: nextStatus };
     if (nextStatus === 'confirmed') {
       const paidAmount = Number(order.amount_due_now);
+      updates.commerce = await recordPayment(order, paidAmount, paidAmount < Number(order.total_price) ? 'dp' : 'lunas', actor, transaction);
       updates.paid_amount = paidAmount;
       updates.payment_status = paidAmount >= Number(order.total_price) ? 'paid' : 'partial';
     }
@@ -391,9 +430,9 @@ const transitionPublicOrder = async (orderNumber, nextStatus) => {
   return result.order;
 };
 
-const confirmPayment = (orderNumber) => transitionPublicOrder(orderNumber, 'confirmed');
+const confirmPayment = (orderNumber, actor) => transitionPublicOrder(orderNumber, 'confirmed', actor);
 
-const confirmRemainingPayment = (orderNumber) =>
+const confirmRemainingPayment = (orderNumber, actor) =>
   sequelize.transaction(async (transaction) => {
     const order = await PublicOrder.findOne({
       where: { order_number: orderNumber },
@@ -405,7 +444,8 @@ const confirmRemainingPayment = (orderNumber) =>
       throw new PublicOrderError('Pesanan tidak memiliki sisa pembayaran yang dapat dikonfirmasi.', 409);
     }
     await order.update(
-      { paid_amount: order.total_price, remaining_amount: 0, payment_status: 'paid' },
+      { commerce: await recordPayment(order, Number(order.remaining_amount), 'pelunasan', actor, transaction),
+        paid_amount: order.total_price, remaining_amount: 0, payment_status: 'paid' },
       { transaction }
     );
     return order;
@@ -413,6 +453,7 @@ const confirmRemainingPayment = (orderNumber) =>
 
 module.exports = {
   PublicOrderError,
+  editPublicOrder,
   createPublicOrder,
   confirmPayment,
   confirmRemainingPayment,

@@ -53,7 +53,7 @@ const createOrder = async (req, res) => {
 
 const confirmPayment = async (req, res) => {
   try {
-    const order = await orderService.confirmPayment(req.params.id);
+    const order = await orderService.confirmPayment(req.params.id, req.user.id);
     const message = order.is_public
       ? order.payment_status === 'partial'
         ? 'Pembayaran awal dikonfirmasi. Sisa pembayaran masih perlu dilunasi.'
@@ -67,7 +67,7 @@ const confirmPayment = async (req, res) => {
 
 const confirmRemainingPayment = async (req, res) => {
   try {
-    const order = await orderService.confirmRemainingPayment(req.params.id);
+    const order = await orderService.confirmRemainingPayment(req.params.id, req.user.id);
     return successResponse(res, 'Sisa pembayaran pesanan publik berhasil dikonfirmasi.', order);
   } catch (err) {
     return errorResponse(res, err.message, null, err.statusCode || 400);
@@ -116,7 +116,23 @@ const allocateProfit = async (req, res) => {
   }
 };
 
+const editPublicOrder = async (req, res) => {
+  try {
+    const data = z.discriminatedUnion('action', [
+      z.object({ action: z.literal('refund'), reason: z.string().trim().min(4).max(500), restock: z.boolean() }),
+      z.object({ action: z.literal('fulfillment'), delivery_address: z.string().trim().min(2).max(500),
+        shipping_cost: z.number().int().min(0).max(1e9), shipping_option_name: z.string().trim().min(1).max(255) }),
+    ]).parse(req.body);
+    await require('../services/publicOrderService').editPublicOrder(req.params.id, data, req.user.id);
+    return successResponse(res, 'Pesanan diperbarui', await orderService.getOrderById(req.params.id));
+  } catch (err) {
+    if (err.name === 'ZodError') return validationErrorResponse(res, err, 'Data tidak valid', 422);
+    return errorResponse(res, err.message, null, err.statusCode || 400);
+  }
+};
+
 module.exports = {
+  editPublicOrder,
   getAllOrders,
   getOrderById,
   createOrder,

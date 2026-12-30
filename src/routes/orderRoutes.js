@@ -45,6 +45,7 @@ router.patch('/:id/confirm-payment', authenticateToken, adminOnly, ctrl.confirmP
 router.patch('/:id/confirm-remaining-payment', authenticateToken, adminOnly, ctrl.confirmRemainingPayment);
 
 // PATCH /api/orders/:id/status           — update status produksi
+router.patch('/:id/commerce', authenticateToken, adminOnly, ctrl.editPublicOrder);
 router.patch('/:id/status', authenticateToken, adminOnly, ctrl.updateOrderStatus);
 
 // PATCH /api/orders/:id/pay-worker-fees  — tandai upah pekerja lunas

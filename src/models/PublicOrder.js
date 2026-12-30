@@ -28,11 +28,12 @@ const initPublicOrder = (sequelize) => {
       remaining_amount: { type: DataTypes.DECIMAL(15, 2), allowNull: false, defaultValue: 0 },
       paid_amount: { type: DataTypes.DECIMAL(15, 2), allowNull: false, defaultValue: 0 },
       payment_status: {
-        type: DataTypes.ENUM('unpaid', 'partial', 'paid'),
+        type: DataTypes.ENUM('unpaid', 'partial', 'paid', 'refunded'),
         allowNull: false,
         defaultValue: 'unpaid',
       },
       // Snapshot harga server dan pilihan produk saat pesanan dibuat.
+      commerce: { type: DataTypes.JSON, allowNull: true },
       items: { type: DataTypes.JSON, allowNull: false },
       total_price: { type: DataTypes.DECIMAL(15, 2), allowNull: false },
       payment_type: {
@@ -51,7 +52,7 @@ const initPublicOrder = (sequelize) => {
     {
       sequelize,
       tableName: 'PublicOrders',
-      indexes: [{ name: 'idx_public_orders_reservation_expiry', fields: ['status', 'reservation_expires_at'] }],
+      indexes: [{ name: 'idx_slot', fields: ['delivery_date', 'delivery_slot', 'status'] }, { name: 'idx_public_orders_reservation_expiry', fields: ['status', 'reservation_expires_at'] }],
     }
   );
   return PublicOrder;

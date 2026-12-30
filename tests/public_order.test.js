@@ -12,6 +12,7 @@ const nextDeliveryDate = () =>
 
 beforeEach(async () => {
   await db.sequelize.sync({ force: false });
+  await db.FundAccount.findOrCreate({ where: { fund_type: 'capital' }, defaults: { name: 'Modal', balance: 0 } });
   await db.PublicOrder.destroy({ where: {}, truncate: true });
   await db.StoreSetting.upsert({
     key: 'shipping_options',
@@ -296,4 +297,23 @@ it('menerima kurir bertipe timestamp dan memisahkan halaman order publik dengan 
   const second = await orderService.getAllOrders(2, 1, null, {channel:'Web'});
   expect(first.total).toBe(2);
   expect(first.orders[0].id).not.toBe(second.orders[0].id);
+});
+
+it('mencatat kas satu kali per pembayaran dan membalikkan kas saat refund', async () => {
+  const { order } = await publicOrderService.createPublicOrder(validPayload(), 'jurnal-1234567890123');
+  const number = order.order_number;
+  const capital = await db.FundAccount.findOne({ where: { fund_type: 'capital' } });
+  const before = Number(capital.balance);
+  await publicOrderService.editPublicOrder(number, { action: 'fulfillment', shipping_option_name: 'Motor',
+    shipping_cost: 10000, delivery_address: 'Jl. Mawar' }, 9);
+  await Promise.all([1, 2].map(() => publicOrderService.confirmPayment(number, 9)));
+  expect(Number((await capital.reload()).balance)).toBe(before + 180000);
+  await publicOrderService.confirmRemainingPayment(number, 8);
+  expect(Number((await capital.reload()).balance)).toBe(before + 360000);
+  const refund = () => publicOrderService.editPublicOrder(number, { action: 'refund', reason: 'Salah alamat', restock: true }, 7);
+  await refund();
+  await expect(refund()).rejects.toMatchObject({ statusCode: 409 });
+  expect(Number((await capital.reload()).balance)).toBe(before);
+  expect((await product.reload()).stock).toBe(5);
+  expect((await order.reload()).commerce.payments.map(p => p.actor)).toEqual([9, 8, 7]);
 });

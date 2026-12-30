@@ -1,5 +1,7 @@
 # Known Issues & Tech Debt
 
+- [CR-0014] Jalankan migrasi 000002 dan pastikan kas capital tersedia. Dana ditransfer secara manual sebelum admin mencatat refund.
+
 - [CR-0014] Tuntaskan CR-0013 dengan reservasi 24 jam, retry transaksi, ID kurir BIGINT dan paginasi gabungan. Dua puluh tes pesanan lulus. Jalankan migrasi sebelum rilis.
 
 - [CR-0014] Tetapkan spesifikasi lintas repo serta kriteria penerimaan checkout, jurnal, SEO, GEO dan pengujian. Catatan CR-0013 sebelumnya tetap dipertahankan.
