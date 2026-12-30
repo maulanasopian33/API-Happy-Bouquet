@@ -2,6 +2,7 @@ const { successResponse, errorResponse, validationErrorResponse } = require('../
 const settingService = require('../services/settingService');
 const { z } = require('zod');
 
+const { json, shipping, payments, delivery } = require('../validators/commerce');
 // Zod strip-mode: key di luar skema dibuang otomatis (allowlist ganda di service)
 const settingsSchema = z.object({
   brand_name: z.string().max(500).optional(),
@@ -24,8 +25,9 @@ const settingsSchema = z.object({
   seo_robots_directive: z.string().max(100).optional(),
   seo_llms_summary: z.string().max(5000).optional(),
   // Dynamic Content & CMS Settings (CR-0007)
-  shipping_options: z.string().max(20000).optional(),
-  payment_methods_config: z.string().max(20000).optional(),
+  shipping_options: json(shipping),
+  delivery_rules: json(delivery),
+  payment_methods_config: json(payments),
   store_bank_accounts: z.string().max(20000).optional(),
   home_trust_stats: z.string().max(20000).optional(),
   home_trust_badges: z.string().max(20000).optional(),
@@ -40,7 +42,7 @@ const settingsSchema = z.object({
 
 const getSettings = async (_req, res) => {
   try {
-    const settings = await settingService.getAllSettings();
+    const settings = await settingService.getAllSettings(Boolean(_req.user));
     return successResponse(res, 'Pengaturan toko berhasil diambil', settings);
   } catch (err) {
     return errorResponse(res, err.message);

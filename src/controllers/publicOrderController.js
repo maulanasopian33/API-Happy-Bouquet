@@ -17,6 +17,10 @@ const createPublicOrderSchema = z.object({
   delivery_address: z.string().trim().max(500).optional(),
   delivery_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(validDate, 'Tanggal tidak valid').optional(),
   delivery_slot: z.enum(deliverySlots).optional(),
+  quote_version: z.string().length(64).optional(),
+  recipient: z.object({ name: z.string().trim().min(2).max(100), phone: z.string().regex(/^(?:\+?62|0)8\d{8,11}$/) }).optional(),
+  reminders: z.boolean().optional(),
+  promo_code: z.string().trim().min(1).max(64).optional(),
   notes: z.string().max(1000).optional(),
   shipping_option_id: z.number().int().positive().optional(),
   payment_method_id: z.string().min(1).max(100).optional(),
@@ -25,15 +29,16 @@ const createPublicOrderSchema = z.object({
       product_id: z.number().int().positive(),
       qty: z.number().int().min(1).max(100),
       variants: z.record(z.string(), z.string()).default({}),
+      option_ids: z.object({
+        size: z.string().max(100).optional(), wrapping: z.string().max(100).optional(),
+        addons: z.array(z.string().max(100)).max(50).optional(),
+      }).optional(),
       greeting: z.string().max(500).optional(),
     })
   ).min(1, 'Minimal 1 item').max(50),
   channel: z.enum(['Web', 'WhatsApp', 'Shopee', 'TikTok']).default('Web'),
 }).superRefine((data, ctx) => {
   if (data.channel === 'Web') {
-    if (!data.delivery_address) {
-      ctx.addIssue({ code: 'custom', path: ['delivery_address'], message: 'Alamat pengiriman wajib diisi.' });
-    }
     if (!data.delivery_date) {
       ctx.addIssue({ code: 'custom', path: ['delivery_date'], message: 'Tanggal pengiriman wajib diisi.' });
     }
@@ -56,6 +61,7 @@ const createPublicOrder = async (req, res) => {
     }
 
     const result = await publicOrderService.createPublicOrder(data, idempotencyKey);
+    res.set('Cache-Control', 'no-store');
     const { order } = result;
     const rawItems = typeof order.items === 'string' ? JSON.parse(order.items) : (order.items || []);
     if (result.created) {
@@ -84,6 +90,8 @@ const createPublicOrder = async (req, res) => {
       result.created ? 'Pesanan berhasil diterima' : 'Pesanan sebelumnya berhasil dipulihkan',
       {
         order_number: order.order_number,
+        token: order.commerce?.token,
+        discount: order.commerce?.promo?.discount || 0,
         reservation_expires_at: order.reservation_expires_at,
         subtotal_price: Number(order.subtotal_price),
         shipping_cost: Number(order.shipping_cost),
@@ -124,15 +132,24 @@ const getPublicOrderTracking = async (req, res) => {
     const order = await db.PublicOrder.findOne({ where: { order_number: orderNumber } });
     if (!order) return errorResponse(res, 'Pesanan tidak ditemukan', null, 404);
 
+    res.set('Cache-Control', 'no-store');
+    const verified = !!order.commerce?.token && req.body?.token === order.commerce.token;
+    if (req.method === 'POST' && !verified) return errorResponse(res, 'Bukti pesanan tidak valid', null, 403);
     const maskedName = order.customer_name.slice(0, 3) + '***';
     const rawItems = typeof order.items === 'string' ? JSON.parse(order.items) : (order.items || []);
-    const publicItems = rawItems.map((item) => ({ name: item.name, qty: item.qty }));
+    const publicItems = rawItems.map((item) => ({ name: item.name, qty: item.qty, ...(verified && { product_id: item.product_id }) }));
     const statusSteps = ['pending_payment', 'confirmed', 'in_production', 'completed'];
     const currentIndex = statusSteps.indexOf(order.status);
 
     return successResponse(res, 'Data pesanan ditemukan', {
       order_number: order.order_number,
       customer_name: maskedName,
+      ...(verified && {
+        payment_status: order.payment_status, total_price: Number(order.total_price), paid_amount: Number(order.paid_amount),
+        shipping_cost: Number(order.shipping_cost), finalized: !!order.commerce.finalized,
+        amount_due_now: Number(order.amount_due_now), remaining_amount: Number(order.remaining_amount),
+        discount: order.commerce.promo?.discount || 0, reservation_expires_at: order.reservation_expires_at,
+      }),
       status: order.status,
       channel: order.channel,
       delivery_date: order.delivery_date,
@@ -158,4 +175,15 @@ const getPublicOrderTracking = async (req, res) => {
   }
 };
 
-module.exports = { createPublicOrder, getPublicOrderTracking };
+const quote = async (req, res) => {
+  try {
+    const data = createPublicOrderSchema.parse(req.body);
+    const result = await publicOrderService.quote(data);
+    return successResponse(res, 'Estimasi harga', result);
+  } catch (err) {
+    if (err.name === 'ZodError') return validationErrorResponse(res, err, 'Periksa data pembeli dan jadwal', 422);
+    return errorResponse(res, err.statusCode ? err.message : 'Gagal menghitung harga', null, err.statusCode || 500);
+  }
+};
+
+module.exports = { quote, createPublicOrder, getPublicOrderTracking };

@@ -317,3 +317,32 @@ it('mencatat kas satu kali per pembayaran dan membalikkan kas saat refund', asyn
   expect((await product.reload()).stock).toBe(5);
   expect((await order.reload()).commerce.payments.map(p => p.actor)).toEqual([9, 8, 7]);
 });
+
+it('estimasi tidak mengunci stok dan harga baru wajib ditinjau, termasuk opsi dengan koma', async () => {
+  await product.update({ variants: { addons: [{ id:'k1', name:'Pita, kecil', price:5000 }] } });
+  const data = validPayload({ items:[{product_id:product.id, qty:1, option_ids:{addons:['k1']}}] });
+  const { body, status } = await request(app).post('/api/orders/quote').send(data);
+  expect(status).toBe(200);
+  expect(body.data.total_price).toBe(370000);
+  expect(await db.PublicOrder.count()).toBe(0);
+  await product.update({price:400000});
+  await expect(publicOrderService.createPublicOrder({ ...data, quote_version:body.data.version }, 'test-quote-123456789'))
+    .rejects.toMatchObject({statusCode:409});
+  expect((await product.reload()).stock).toBe(5);
+});
+
+it('mengamankan slot terakhir untuk satu pembeli, membuka kuota setelah batal dan menyaring bukti', async () => {
+  await db.StoreSetting.upsert({key:'delivery_rules',value:JSON.stringify({capacity:[1,0,0]})});
+  try {
+    const create = n => publicOrderService.createPublicOrder(validPayload(), 'slot-check-1234567'+n);
+    const results = await Promise.allSettled([create(1), create(2)]);
+    expect(results.filter(r=>r.status==='fulfilled')).toHaveLength(1);
+    const order = results.find(r=>r.status==='fulfilled').value.order;
+    const url = '/api/orders/track/'+order.order_number;
+    expect((await request(app).get(url)).body.data.total_price).toBeUndefined();
+    expect((await request(app).post(url).send({token:'salah'})).status).toBe(403);
+    expect((await request(app).post(url).send({token:order.commerce.token})).body.data.total_price).toBe(365000);
+    await publicOrderService.transitionPublicOrder(order.order_number,'cancelled');
+    await create(3);
+  } finally { await db.StoreSetting.destroy({where:{key:'delivery_rules'}}); }
+});

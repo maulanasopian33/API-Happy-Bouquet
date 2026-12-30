@@ -33,8 +33,8 @@ const storedJson = (value, label) => {
   }
 };
 
-const getSettingList = async (key) => {
-  const setting = await db.StoreSetting.findOne({ where: { key } });
+const getSettingList = async (key, transaction) => {
+  const setting = await db.StoreSetting.findOne({ where: { key }, transaction, lock: transaction.LOCK.SHARE });
   if (!setting || !setting.value) return [];
   const parsed = storedJson(setting.value, key);
   if (!Array.isArray(parsed)) {
@@ -52,7 +52,7 @@ const cents = (value) => {
 const RESERVATION_DURATION_MS = 24 * 60 * 60 * 1000;
 
 const categoryName = (product) =>
-  String(product.category?.name || product.category?.NAME || '').toLowerCase();
+  String(product.get?.('category')?.name || product.category?.name || product.category?.NAME || '').toLowerCase();
 
 const getConfiguredVariants = (product) => {
   const raw = storedJson(product.variants, `varian produk ${product.id}`);
@@ -70,14 +70,14 @@ const getConfiguredVariants = (product) => {
         const details = [flower && size.stems && !/tangkai/i.test(title) && size.stems, size.diameter].filter(Boolean);
         const modifier = cents(size.priceModifier ?? 0);
         if (cents(product.price) + modifier < 0) return [];
-        return [{ name: [title, ...details].join(' • '), modifier }];
+        return [{ id: size.id && String(size.id), name: [title, ...details].join(' • '), modifier }];
       })
     : [];
   const wrappings = Array.isArray(raw?.wrappings) ? raw.wrappings.filter((item) => item?.name) : [];
   const addons = Array.isArray(raw?.addons)
     ? raw.addons
         .filter((item) => item?.name && Number(item.price) >= 0)
-        .map((item) => ({ name: item.name, price: cents(item.price) }))
+        .map((item) => ({ id: item.id && String(item.id), name: item.name, price: cents(item.price) }))
     : [];
 
   return { sizeLabel, sizes, wrappings, addons };
@@ -91,23 +91,28 @@ const priceItem = (product, item) => {
     throw new PublicOrderError(`Pilihan ${product.name} sudah berubah. Perbarui keranjang.`, 409);
   }
 
-  const selectedSize = sizes.find((size) => size.name === values[sizeLabel]);
-  if ((sizes.length && !selectedSize) || (values[sizeLabel] && !selectedSize)) {
-    throw new PublicOrderError(`Pilih ukuran ${product.name} yang tersedia.`, 409);
+  const ids = item.option_ids || {};
+  const size = ids.size ? sizes.find(o => o.id === ids.size) : sizes.find(o => o.name === values[sizeLabel]);
+  if ((sizes.length || ids.size || values[sizeLabel]) && !size) {
+    throw new PublicOrderError('Pilih ukuran ' + product.name + ' yang tersedia.', 409);
   }
-  if (values.Pembungkus && !wrappings.some((item) => item.name === values.Pembungkus)) {
-    throw new PublicOrderError(`Pilihan pembungkus ${product.name} sudah tidak tersedia.`, 409);
+  const wrap = ids.wrapping ? wrappings.find(o => String(o.id) === ids.wrapping) : wrappings.find(o => o.name === values.Pembungkus);
+  if ((ids.wrapping || values.Pembungkus) && !wrap) {
+    throw new PublicOrderError('Pembungkus sudah tidak tersedia.', 409);
   }
-
-  const selectedAddonNames = values.Pelengkap ? values.Pelengkap.split(', ') : [];
-  const selectedAddons = selectedAddonNames.map((name) => addons.find((item) => item.name === name));
-  if (selectedAddons.some((item) => !item) || new Set(selectedAddonNames).size !== selectedAddonNames.length) {
-    throw new PublicOrderError(`Pilihan pelengkap ${product.name} sudah berubah.`, 409);
+  const extras = ids.addons || (values.Pelengkap ? values.Pelengkap.split(', ') : []);
+  const selectedAddons = extras.map(v => addons.find(a => ids.addons ? a.id === v : a.name === v));
+  if (selectedAddons.includes(undefined) || new Set(extras).size !== extras.length) {
+    throw new PublicOrderError('Pilihan pelengkap sudah berubah.', 409);
   }
+  const variants = {};
+  if (size) variants[sizeLabel] = size.name;
+  if (wrap) variants.Pembungkus = wrap.name;
+  if (selectedAddons.length) variants.Pelengkap = selectedAddons.map(a => a.name).join(', ');
 
   const unitCents =
     cents(product.price) +
-    (selectedSize?.modifier || 0) +
+    (size?.modifier || 0) +
     selectedAddons.reduce((sum, item) => sum + item.price, 0);
   if (unitCents < 0) throw new PublicOrderError(`Harga ${product.name} tidak valid. Hubungi admin toko.`, 503);
 
@@ -116,30 +121,31 @@ const priceItem = (product, item) => {
     name: product.name,
     qty: item.qty,
     price: unitCents / 100,
-    variants: values,
+    variants,
+    option_ids: ids,
     greeting: item.greeting || null,
   };
 };
 
-const getShippingOption = async (id) => {
+const getShippingOption = async (id, transaction) => {
   if (!id) throw new PublicOrderError('Pilih opsi pengiriman yang tersedia.', 422);
-  const options = await getSettingList('shipping_options');
+  const options = await getSettingList('shipping_options', transaction);
   const option = options.find((item) => Number(item.id) === id && item.is_active !== false);
   if (!option || !option.name || option.cost == null || Number(option.cost) < 0 || !Number.isFinite(Number(option.cost))) {
     throw new PublicOrderError('Opsi pengiriman berubah. Muat ulang pilihan dan coba kembali.', 409);
   }
-  return { id, name: option.name, cost: cents(option.cost) / 100 };
+  return { id, name: option.name, pickup: !!option.pickup, zone: option.zone, cost: cents(option.cost) / 100 };
 };
 
-const getPaymentMethod = async (id) => {
+const getPaymentMethod = async (id, transaction) => {
   if (!id) throw new PublicOrderError('Pilih metode pembayaran yang tersedia.', 422);
-  const methods = await getSettingList('payment_methods_config');
+  const methods = await getSettingList('payment_methods_config', transaction);
   const method = methods.find((item) => item.id === id && item.is_active !== false);
   if (!method && id === 'full_payment' && methods.length === 0) {
     return { id, name: 'Pembayaran penuh', rate: 1 };
   }
   const rate = Number(method?.rate);
-  if (!method || !method.name || method.rate == null || !Number.isFinite(rate) || rate < 0 || rate > 1) {
+  if (!method || !method.name || method.rate == null || !Number.isFinite(rate) || rate <= 0 || rate > 1) {
     throw new PublicOrderError('Metode pembayaran berubah. Muat ulang pilihan dan coba kembali.', 409);
   }
   return { id: method.id, name: method.name, rate };
@@ -148,16 +154,43 @@ const getPaymentMethod = async (id) => {
 const earliestDeliveryDate = (days, now = Date.now()) =>
   new Date(now + 7 * 3600000 + Math.max(1, Math.ceil(Number(days) || 1)) * 86400000).toISOString().slice(0, 10);
 
-const validateDelivery = (data, items) => {
-  if (data.channel !== 'Web') return;
-  const leadDays = Math.max(
-    1,
-    ...items.map((item) => (item.product.type === 'preorder' ? Number(item.product.preorder_duration) || 1 : 1))
-  );
-  if (!data.delivery_date || data.delivery_date < earliestDeliveryDate(leadDays)) {
-    throw new PublicOrderError(`Tanggal pengiriman paling cepat ${earliestDeliveryDate(leadDays)}.`, 422);
+const { delivery, slots } = require('../validators/commerce');
+const validateDelivery = async (data, items, shipping, transaction, preview) => {
+  if (data.channel === 'Web' && !shipping?.pickup && !data.delivery_address) {
+    throw new PublicOrderError('Alamat pengiriman wajib diisi.', 422);
   }
-  if (!data.delivery_slot) throw new PublicOrderError('Pilih slot waktu pengiriman.', 422);
+  if (data.channel !== 'Web' && !data.delivery_date && !data.delivery_slot) return;
+  const setting = await db.StoreSetting.findOne({
+    where: { key: 'delivery_rules' }, transaction, lock: preview ? undefined : transaction.LOCK.UPDATE,
+  });
+  const rules = delivery.parse(storedJson(setting?.value, 'jadwal'));
+  const now = Date.now();
+  const hhmm = new Date(now + 7 * 3600000).toISOString().slice(11,16);
+  const lead = Math.max(1, ...items.map(p => p.type === 'preorder' ? Number(p.preorder_duration) || 1 : 1));
+  const date = earliestDeliveryDate(lead + (rules.cutoff && hhmm >= rules.cutoff ? 1 : 0), now);
+  if (!data.delivery_date || data.delivery_date < date) {
+    throw new PublicOrderError('Tanggal pengiriman paling cepat ' + date + '.', 422);
+  }
+  if (!slots.includes(data.delivery_slot) || rules.holidays.includes(data.delivery_date) || rules.disabled.includes(data.delivery_slot)) {
+    throw new PublicOrderError('Jadwal ini tutup. Pilih tanggal atau jam lain.', 422);
+  }
+  const capacity = rules.capacity[slots.indexOf(data.delivery_slot)];
+  if (!capacity) return;
+  const count = await PublicOrder.count({ transaction, where: {
+    delivery_date: data.delivery_date, delivery_slot: data.delivery_slot,
+    status: { [db.Sequelize.Op.ne]: 'cancelled' },
+  } });
+  if (count >= capacity) throw new PublicOrderError('Slot penuh. Pilih waktu lain.', 409);
+};
+
+const discountFor = async (code, subtotal, transaction) => {
+  if (!code) return 0;
+  const promo = await db.Promo.findOne({ where: { code, status: 'active' }, transaction, lock: transaction.LOCK.SHARE });
+  if (!promo || promo.startDate > new Date() || promo.endDate < new Date() ||
+      cents(promo.minOrderAmount) > subtotal || Number(promo.value) <= 0) {
+    throw new PublicOrderError('Promo tidak berlaku atau nilai minimum belum tercapai.', 422);
+  }
+  return Math.min(subtotal, promo.type === 'percentage' ? Math.round(subtotal * Number(promo.value) / 100) : cents(promo.value));
 };
 
 const getExistingOrder = async (key, fingerprint, options = {}) => {
@@ -181,12 +214,12 @@ const generateOrderNumber = () => {
   return `HB-${dd}${mm}${yy}-${rand}`;
 };
 
-const createPublicOrder = async (input, idempotencyKey, retries = 2) => {
+const createPublicOrder = async (input, idempotencyKey, retries = 2, preview = false) => {
   const data = { channel: 'Web', ...input };
   const fingerprintData = { ...data };
   delete fingerprintData.idempotency_key;
   const fingerprint = requestFingerprint(fingerprintData);
-  let alreadyCreated = await getExistingOrder(idempotencyKey, fingerprint);
+  let alreadyCreated = !preview && await getExistingOrder(idempotencyKey, fingerprint);
   if (
     alreadyCreated?.status === 'pending_payment' &&
     alreadyCreated.reservation_expires_at &&
@@ -197,14 +230,12 @@ const createPublicOrder = async (input, idempotencyKey, retries = 2) => {
   }
   if (alreadyCreated) return { order: alreadyCreated, created: false };
 
-  const shipping = data.channel === 'Web' ? await getShippingOption(data.shipping_option_id) : null;
-  const payment = data.channel === 'Web' ? await getPaymentMethod(data.payment_method_id) : null;
   const requestedProductIds = [...new Set(data.items.map((item) => item.product_id))].sort((a, b) => a - b);
 
   try {
     // READ COMMITTED menghindari gap lock saat dua permintaan memeriksa kunci yang belum ada.
     return await sequelize.transaction({ isolationLevel: 'READ COMMITTED' }, async (transaction) => {
-      const currentAttempt = await getExistingOrder(idempotencyKey, fingerprint, {
+      const currentAttempt = !preview && await getExistingOrder(idempotencyKey, fingerprint, {
         transaction,
         lock: transaction.LOCK.UPDATE,
       });
@@ -226,7 +257,7 @@ const createPublicOrder = async (input, idempotencyKey, retries = 2) => {
         products.set(productId, product);
       }
 
-      const retry = await getExistingOrder(idempotencyKey, fingerprint, {
+      const retry = !preview && await getExistingOrder(idempotencyKey, fingerprint, {
         transaction,
         lock: transaction.LOCK.UPDATE,
       });
@@ -243,16 +274,28 @@ const createPublicOrder = async (input, idempotencyKey, retries = 2) => {
         }
       }
 
-      validateDelivery(
-        data,
-        data.items.map((item) => ({ product: products.get(item.product_id) }))
-      );
+      const shipping = data.channel === 'Web' ? await getShippingOption(data.shipping_option_id, transaction) : null;
+      const payment = data.channel === 'Web' ? await getPaymentMethod(data.payment_method_id, transaction) : null;
+      await validateDelivery(data, [...products.values()], shipping, transaction, preview);
       const pricedItems = data.items.map((item) => priceItem(products.get(item.product_id), item));
       const subtotalCents = pricedItems.reduce((sum, item) => sum + cents(item.price) * item.qty, 0);
       const shippingCents = shipping ? cents(shipping.cost) : 0;
-      const totalCents = subtotalCents + shippingCents;
+      const discount = await discountFor(data.promo_code, subtotalCents, transaction);
+      const totalCents = subtotalCents + shippingCents - discount;
+      if (!Number.isSafeInteger(totalCents) || totalCents < 0 || totalCents > 999999999999999) {
+        throw new PublicOrderError('Total di luar batas transaksi.', 422);
+      }
       const rate = payment?.rate ?? 1;
       const amountDueCents = Math.round(totalCents * rate);
+      const version = requestFingerprint({ pricedItems, shipping, payment, discount });
+      if (preview) return {
+        version, items: pricedItems, subtotal_price: subtotalCents / 100, discount: discount / 100,
+        shipping_cost: shippingCents / 100, total_price: totalCents / 100,
+        amount_due_now: amountDueCents / 100, remaining_amount: (totalCents - amountDueCents) / 100,
+      };
+      if (data.quote_version && data.quote_version !== version) {
+        throw new PublicOrderError('Harga berubah. Periksa kembali ringkasan sebelum menyetujui.', 409);
+      }
 
       for (const [productId, quantity] of quantityByProduct) {
         await products.get(productId).update({ stock: Number(products.get(productId).stock) - quantity }, { transaction });
@@ -265,7 +308,12 @@ const createPublicOrder = async (input, idempotencyKey, retries = 2) => {
           request_fingerprint: fingerprint,
           customer_name: data.customer_name,
           customer_phone: data.customer_phone,
-          delivery_address: data.delivery_address || null,
+          delivery_address: shipping?.pickup ? 'Ambil di toko' : data.delivery_address || null,
+          commerce: {
+            token: crypto.randomBytes(32).toString('hex'), reminders: !!data.reminders,
+            recipient: data.recipient, zone: shipping?.zone, pickup: shipping?.pickup,
+            promo: data.promo_code ? { code: data.promo_code, discount: discount / 100 } : undefined,
+          },
           delivery_date: data.delivery_date || null,
           delivery_slot: data.delivery_slot || null,
           reservation_expires_at: new Date(Date.now() + RESERVATION_DURATION_MS),
@@ -292,9 +340,9 @@ const createPublicOrder = async (input, idempotencyKey, retries = 2) => {
   } catch (error) {
     const deadlock = error.original?.code === 'ER_LOCK_DEADLOCK';
     if (deadlock || error.name === 'SequelizeUniqueConstraintError') {
-      const retried = await getExistingOrder(idempotencyKey, fingerprint);
+      const retried = !preview && await getExistingOrder(idempotencyKey, fingerprint);
       if (retried) return { order: retried, created: false };
-      if (retries > 0) return createPublicOrder(data, idempotencyKey, retries - 1);
+      if (retries > 0) return createPublicOrder(data, idempotencyKey, retries - 1, preview);
     }
     throw error;
   }
@@ -416,6 +464,9 @@ const transitionPublicOrder = async (orderNumber, nextStatus, actor) => {
 
     const updates = { status: nextStatus };
     if (nextStatus === 'confirmed') {
+      if (order.channel === 'WhatsApp' && order.commerce?.token && !order.commerce?.finalized) {
+        throw new PublicOrderError('Tetapkan kesepakatan ongkir sebelum konfirmasi.', 409);
+      }
       const paidAmount = Number(order.amount_due_now);
       updates.commerce = await recordPayment(order, paidAmount, paidAmount < Number(order.total_price) ? 'dp' : 'lunas', actor, transaction);
       updates.paid_amount = paidAmount;
@@ -454,6 +505,7 @@ const confirmRemainingPayment = (orderNumber, actor) =>
 module.exports = {
   PublicOrderError,
   editPublicOrder,
+  quote: data => createPublicOrder(data, null, 2, true),
   createPublicOrder,
   confirmPayment,
   confirmRemainingPayment,

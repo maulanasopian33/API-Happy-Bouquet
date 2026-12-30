@@ -53,11 +53,26 @@ const getProductBySlug = async (slug, includeCosts = false) => {
   return product;
 };
 
+const normalizeOptions = (data, previous = {}) => {
+  if (!data.variants) return;
+  for (const key of ['sizes', 'wrappings', 'addons']) {
+    if (!Array.isArray(data.variants[key])) continue;
+    const used = new Set();
+    for (const item of data.variants[key]) {
+      const prior = previous?.[key]?.find(o => o.name === item.name);
+      item.id = String(item.id || prior?.id || require('crypto').randomUUID());
+      if (used.has(item.id) || item.id.length > 100) throw new Error('ID pilihan produk harus unik dan maksimal 100 karakter');
+      used.add(item.id);
+    }
+  }
+};
+
 const createProduct = async (data) => {
   const { gbp_post, gbp_location, ...productData } = data;
   if (!productData.slug) {
     productData.slug = productData.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)+/g, '');
   }
+  normalizeOptions(productData);
   const product = await Product.create(productData);
   logger.info('Produk berhasil dibuat', { productId: product.id, name: product.name });
 
@@ -102,6 +117,7 @@ const updateProduct = async (id, data) => {
     productData.slug = productData.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)+/g, '');
   }
 
+  normalizeOptions(productData, product.variants);
   const updated = await product.update(productData);
   logger.info('Produk diperbarui', { productId: id });
 

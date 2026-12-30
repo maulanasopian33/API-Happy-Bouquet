@@ -27,6 +27,7 @@ const ALLOWED_KEYS = [
   'seo_llms_summary',
   // Dynamic Content & CMS Settings (CR-0007)
   'shipping_options',
+  'delivery_rules',
   'payment_methods_config',
   'store_bank_accounts',
   'home_trust_stats',
@@ -40,11 +41,19 @@ const ALLOWED_KEYS = [
   'page_privacy_content',
 ];
 
-const getAllSettings = async () => {
+const getAllSettings = async (admin = false) => {
   const rows = await StoreSetting.findAll();
   const settings = {};
   for (const row of rows) {
     if (ALLOWED_KEYS.includes(row.key)) settings[row.key] = row.value ?? '';
+  }
+  if (!admin && settings.store_bank_accounts) {
+    let banks = [];
+    try {
+      banks = JSON.parse(settings.store_bank_accounts).filter(b => b.is_active !== false && b.bank_name)
+        .map(b => ({ bank_name: String(b.bank_name), is_active: true }));
+    } catch { /* Jangan publikasikan konfigurasi rekening yang tidak dapat dibaca. */ }
+    settings.store_bank_accounts = JSON.stringify(banks);
   }
   return settings;
 };
@@ -59,7 +68,7 @@ const upsertSettings = async (data) => {
     );
     logger.info('Pengaturan toko diperbarui', { keys: entries.map(([key]) => key) });
   }
-  return getAllSettings();
+  return getAllSettings(true);
 };
 
 module.exports = {

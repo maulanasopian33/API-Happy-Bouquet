@@ -24,6 +24,8 @@ const trackingLimiter = rateLimit({
 });
 
 // POST /api/orders/public                — pesanan dari web storefront (tanpa auth)
+router.post('/quote', trackingLimiter, publicCtrl.quote);
+router.post('/track/:orderNumber', trackingLimiter, publicCtrl.getPublicOrderTracking);
 router.post('/public', publicOrderLimiter, publicCtrl.createPublicOrder);
 
 // GET  /api/orders/track/:orderNumber    — cek status pesanan (tanpa auth, data publik)
