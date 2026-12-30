@@ -1,5 +1,5 @@
 const db = require('../models');
-const { Op } = require('sequelize');
+const { Op, QueryTypes } = require('sequelize');
 
 const Order = db.Order;
 const OrderCostItem = db.OrderCostItem;
@@ -167,9 +167,57 @@ const getBalanceSheet = async () => {
   };
 };
 
+const getProductSalesReport = async ({ from, to, limit = 20 }) => {
+  const rows = await db.sequelize.query(
+    `SELECT p.id AS product_id, p.name AS product_name,
+      SUM(o.quantity) AS units_sold,
+      COUNT(o.id) AS order_count,
+      SUM(o.total_price) AS revenue,
+      SUM(COALESCE(costs.cogs, 0)) AS cogs,
+      SUM(COALESCE(costs.labor_cost, 0)) AS labor_cost
+     FROM Orders o
+     INNER JOIN Products p ON p.id = o.product_id
+     LEFT JOIN (
+       SELECT order_id,
+         SUM(CASE WHEN cost_type IN ('material', 'overhead') THEN amount ELSE 0 END) AS cogs,
+         SUM(CASE WHEN cost_type = 'labor' THEN amount ELSE 0 END) AS labor_cost
+       FROM OrderCostItems
+       GROUP BY order_id
+     ) costs ON costs.order_id = o.id
+     WHERE o.payment_status = 'paid'
+       AND DATE(o.createdAt) >= :from
+       AND DATE(o.createdAt) <= :to
+     GROUP BY p.id, p.name
+     ORDER BY revenue DESC, units_sold DESC
+     LIMIT :limit`,
+    { replacements: { from, to, limit }, type: QueryTypes.SELECT }
+  );
+  const products = rows.map((row) => {
+    const revenue = Number(row.revenue || 0);
+    const cogs = Number(row.cogs || 0);
+    const laborCost = Number(row.labor_cost || 0);
+    const netProfit = revenue - cogs - laborCost;
+    return {
+      product_id: Number(row.product_id),
+      product_name: row.product_name,
+      units_sold: Number(row.units_sold || 0),
+      order_count: Number(row.order_count || 0),
+      revenue,
+      average_order_value: Number(row.order_count) ? revenue / Number(row.order_count) : 0,
+      cogs,
+      labor_cost: laborCost,
+      gross_profit: revenue - cogs,
+      net_profit: netProfit,
+      margin_percent: revenue ? (netProfit / revenue) * 100 : 0,
+    };
+  });
+  return { period: { from, to }, products };
+};
+
 module.exports = {
   getGlobalSummary,
   getOrderFinancialReport,
   getOrdersProfitList,
   getBalanceSheet,
+  getProductSalesReport,
 };

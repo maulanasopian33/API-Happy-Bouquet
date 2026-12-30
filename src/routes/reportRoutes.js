@@ -17,4 +17,7 @@ router.get('/orders/:id', authenticateToken, adminOnly, ctrl.getOrderFinancialRe
 // GET  /api/reports/balance-sheet — laporan neraca keuangan (admin)
 router.get('/balance-sheet', authenticateToken, adminOnly, ctrl.getBalanceSheet);
 
+// GET  /api/reports/products?from=YYYY-MM-DD&to=YYYY-MM-DD — analisis penjualan produk
+router.get('/products', authenticateToken, adminOnly, ctrl.getProductSalesReport);
+
 module.exports = router;

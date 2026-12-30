@@ -15,8 +15,25 @@ const initFundTransaction = (sequelize) => {
       },
       reference_id: { type: DataTypes.INTEGER, allowNull: true },
       description: { type: DataTypes.TEXT, allowNull: true },
+      transaction_date: { type: DataTypes.DATEONLY, allowNull: false, defaultValue: DataTypes.NOW },
+      category: { type: DataTypes.STRING(100), allowNull: true },
+      payment_method: { type: DataTypes.STRING(50), allowNull: true },
+      reference_number: { type: DataTypes.STRING(100), allowNull: true },
+      is_cash_movement: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: true },
+      reversal_of_id: { type: DataTypes.INTEGER, allowNull: true },
+      created_by: { type: DataTypes.INTEGER, allowNull: true },
+      updated_by: { type: DataTypes.INTEGER, allowNull: true },
+      edit_history: { type: DataTypes.JSON, allowNull: true },
     },
-    { sequelize, tableName: 'FundTransactions' }
+    {
+      sequelize,
+      tableName: 'FundTransactions',
+      indexes: [
+        { name: 'fund_transactions_date_cash_movement_idx', fields: ['transaction_date', 'is_cash_movement'] },
+        { name: 'fund_transactions_account_date_idx', fields: ['fund_account_id', 'transaction_date'] },
+        { name: 'fund_transactions_reversal_of_id_unique', fields: ['reversal_of_id'], unique: true },
+      ],
+    }
   );
   return FundTransaction;
 };

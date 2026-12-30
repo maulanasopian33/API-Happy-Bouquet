@@ -1,6 +1,14 @@
 LATEST UPDATES - 31 December 2026
 =================================
 
+55. Ledger keuangan: migrasi metadata transaksi, filter periode, ringkasan arus kas per kategori, analisis produk, audit snapshot edit, dan pembalikan manual.
+    - Batasan: alokasi internal dikecualikan; saldo awal/akhir historis dan rekonsiliasi rekening belum tersedia. Panel UI belum dapat disinkronkan karena direktori repo panel ditolak sandbox.
+
+Timestamp: 2026-12-31 03:31:00 WIB
+
+LATEST UPDATES - 31 December 2026
+=================================
+
 54. SEO untuk halaman, kategori dan produk dengan reset, profil lokasi, alias slug dan canonical tervalidasi. Katalog berfilter menurut harga pilihan awal dan detail memuat maksimal empat rekomendasi. Uji 15 kasus lulus.
 
 Timestamp: 2026-12-31 02:33:50 WIB

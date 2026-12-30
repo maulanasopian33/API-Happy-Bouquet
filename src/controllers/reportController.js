@@ -1,5 +1,6 @@
-const { successResponse, errorResponse } = require('../utils/response');
+const { successResponse, errorResponse, validationErrorResponse } = require('../utils/response');
 const reportService = require('../services/reportService');
+const { productSalesQuerySchema } = require('../validators/fundValidator');
 
 const getGlobalSummary = async (req, res) => {
   try {
@@ -39,9 +40,21 @@ const getBalanceSheet = async (req, res) => {
   }
 };
 
+const getProductSalesReport = async (req, res) => {
+  try {
+    const filters = productSalesQuerySchema.parse(req.query);
+    const data = await reportService.getProductSalesReport(filters);
+    return successResponse(res, 'Laporan penjualan produk berhasil diambil', data);
+  } catch (err) {
+    if (err.name === 'ZodError') return validationErrorResponse(res, err, 'Parameter laporan tidak valid', 422);
+    return errorResponse(res, err.message);
+  }
+};
+
 module.exports = {
   getGlobalSummary,
   getOrderFinancialReport,
   getOrdersProfitList,
   getBalanceSheet,
+  getProductSalesReport,
 };

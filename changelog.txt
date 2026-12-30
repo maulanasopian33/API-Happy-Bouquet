@@ -1,6 +1,18 @@
 LATEST UPDATES - 31 December 2026
 =================================
 
+55. PENGUATAN LEDGER KEUANGAN OPERASIONAL
+    - Tambah tanggal transaksi, kategori, metode pembayaran, nomor bukti, penanda arus kas, dan audit actor/snapshot edit; migrasi mengisi metadata lama tanpa menghapus nominal.
+    - Tambah daftar transaksi berfilter dan ringkasan arus kas per kategori; alokasi profit/cadangan upah dikecualikan dari pergerakan kas.
+    - Tambah analisis penjualan produk per periode dari order lunas, kuantitas, omzet, HPP, tenaga kerja, laba dan margin.
+    - Pembatalan transaksi manual kini membuat pembalikan tertaut dan idempotent, bukan menghapus riwayat. Test terarah ditambahkan; migrasi wajib dijalankan sebelum rilis.
+    - UI panel tidak berubah karena sandbox menolak akses ke repo PanelHappyBouquet. Test otomatis lokal terhambat akses sandbox ke root repo/MySQL.
+
+Timestamp: 2026-12-31 03:31:00 WIB
+
+LATEST UPDATES - 31 December 2026
+=================================
+
 54. SEO untuk halaman, kategori dan produk dengan reset, profil lokasi, alias slug dan canonical tervalidasi. Katalog berfilter menurut harga pilihan awal dan detail memuat maksimal empat rekomendasi. Uji 15 kasus lulus.
 
 Timestamp: 2026-12-31 02:33:50 WIB

@@ -19,6 +19,40 @@ Dokumen ini mendokumentasikan seluruh rute API backend pada Happy Bouquet v2.0, 
 }
 ```
 
+## Modul Keuangan (Admin)
+
+Semua endpoint di bawah hanya dapat diakses role `admin` dan `super_admin`. Respons memakai format standar pada bagian 1.
+
+### Daftar transaksi
+* **URL**: `/api/financial/transactions`
+* **Method**: `GET`
+* **Query**: `page` (default 1), `limit` (default 20, maksimum 100), `from`, `to` (`YYYY-MM-DD` inklusif), `fund_account_id`, `type` (`credit`/`debit`), `category`, dan `q` (deskripsi/nomor referensi).
+* **Data**: `transactions`, `total`, `page`, `limit`, `totalPages`. Item transaksi mencakup akun kas, kategori, tanggal transaksi, metode pembayaran, nomor bukti, dan referensi sumber.
+
+### Ringkasan arus kas
+* **URL**: `/api/financial/cash-flow?from=2026-12-01&to=2026-12-31`
+* **Method**: `GET`
+* **Query**: `from` dan `to` wajib menggunakan format `YYYY-MM-DD`; rentang tanggal inklusif.
+* **Data**: `period`, `cash_in`, `cash_out`, `net_cash_flow`, dan `by_category`.
+* **Catatan**: laporan menjumlahkan baris ledger yang ditandai sebagai pergerakan kas. Alokasi dana internal dan cadangan upah tidak dihitung sebagai arus kas; laporan ini belum menjadi laporan SPT atau neraca akuntansi tervalidasi.
+
+### Analisis penjualan produk
+* **URL**: `/api/reports/products?from=2026-12-01&to=2026-12-31&limit=20`
+* **Method**: `GET`
+* **Data**: produk terlaris berdasarkan omzet, unit terjual, jumlah order lunas, nilai order rata-rata, HPP, biaya tenaga kerja, laba kotor/bersih, dan margin.
+* **Catatan**: hanya order lunas dalam periode yang dipilih; margin tergantung kelengkapan biaya order.
+
+### Catat transaksi manual
+* **URL**: `/api/financial/transactions`
+* **Method**: `POST`
+* **Payload wajib**: `fund_account_id` (integer), `amount` (angka positif), `type` (`credit`/`debit`), `description` (3–1000 karakter).
+* **Payload opsional**: `transaction_date` (`YYYY-MM-DD`), `category`, `payment_method`, `reference_number`. Metadata opsional menjaga kompatibilitas klien lama; kategori yang tidak dikirim disimpan sebagai `lainnya`, tanggal memakai tanggal WIB hari ini.
+
+### Ubah atau batalkan transaksi manual
+* **URL**: `PATCH /api/financial/transactions/:id` untuk memperbarui satu atau lebih kolom metadata transaksi; baris sumber otomatis tidak dapat diubah.
+* **URL**: `DELETE /api/financial/transactions/:id` untuk membalik transaksi manual. Payload opsional: `{ "reason": "Alasan koreksi" }`.
+* **Catatan**: perubahan manual menyimpan snapshot nilai sebelum perubahan dan actor. Pembatalan membuat baris pembalikan tertaut dan menyesuaikan saldo dalam transaksi database; baris asal tidak dihapus. Transaksi yang sudah dibalik tidak dapat diedit atau dibalik ulang.
+
 ### Standar Response Error (Format Umum)
 ```json
 {

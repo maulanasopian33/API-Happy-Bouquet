@@ -1,8 +1,62 @@
 const db = require('../models');
 const logger = require('../utils/logger');
+const { Op, QueryTypes } = require('sequelize');
 
 const FundAccount = db.FundAccount;
 const FundTransaction = db.FundTransaction;
+
+const getBusinessDate = () => {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Jakarta',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(new Date());
+  const date = Object.fromEntries(parts.map(({ type, value }) => [type, value]));
+  return `${date.year}-${date.month}-${date.day}`;
+};
+
+const classifyTransaction = (fundType, type, referenceType) => {
+  if (referenceType === 'profit_allocation') {
+    return { category: 'alokasi_internal', is_cash_movement: false };
+  }
+  if (
+    (referenceType === 'order' || referenceType === 'public_order')
+    && fundType === 'worker_fee'
+  ) {
+    return { category: 'cadangan_upah', is_cash_movement: false };
+  }
+  if (referenceType === 'order' || referenceType === 'public_order') {
+    return {
+      category: type === 'credit' ? 'penjualan' : 'pengembalian',
+      is_cash_movement: true,
+    };
+  }
+  if (referenceType === 'cost_item' && type === 'credit' && fundType === 'worker_fee') {
+    return { category: 'cadangan_upah', is_cash_movement: false };
+  }
+  if (referenceType === 'cost_item') {
+    return { category: type === 'debit' ? 'biaya_order' : 'lainnya', is_cash_movement: type === 'debit' };
+  }
+  return {
+    category: type === 'credit' ? 'pemasukan' : 'pengeluaran',
+    is_cash_movement: referenceType !== 'profit_allocation',
+  };
+};
+
+const createFundTransaction = (fund, amount, type, referenceType, referenceId, description, t) => {
+  const classification = classifyTransaction(fund.fund_type, type, referenceType);
+  return FundTransaction.create({
+    fund_account_id: fund.id,
+    amount,
+    type,
+    reference_type: referenceType,
+    reference_id: referenceId,
+    description,
+    transaction_date: getBusinessDate(),
+    ...classification,
+  }, { transaction: t });
+};
 
 const getFundByType = async (fundType, t) => {
   const fund = await FundAccount.findOne({ where: { fund_type: fundType }, transaction: t, lock: t ? t.LOCK.UPDATE : undefined });
@@ -32,17 +86,7 @@ const creditFund = async (
   const newBalance = Number(fund.balance) + Number(amount);
   await fund.update({ balance: newBalance }, { transaction: t });
 
-  await FundTransaction.create(
-    {
-      fund_account_id: fund.id,
-      amount,
-      type: 'credit',
-      reference_type: referenceType,
-      reference_id: referenceId,
-      description,
-    },
-    { transaction: t }
-  );
+  await createFundTransaction(fund, amount, 'credit', referenceType, referenceId, description, t);
 
   logger.info(`Kredit kas [${fundType}] +${amount}`, { fundId: fund.id, referenceType, referenceId });
   return fund;
@@ -64,17 +108,7 @@ const debitFund = async (
   const newBalance = Number(fund.balance) - Number(amount);
   await fund.update({ balance: newBalance }, { transaction: t });
 
-  await FundTransaction.create(
-    {
-      fund_account_id: fund.id,
-      amount,
-      type: 'debit',
-      reference_type: referenceType,
-      reference_id: referenceId,
-      description,
-    },
-    { transaction: t }
-  );
+  await createFundTransaction(fund, amount, 'debit', referenceType, referenceId, description, t);
 
   logger.info(`Debit kas [${fundType}] -${amount}`, { fundId: fund.id, referenceType, referenceId });
   return fund;
@@ -101,6 +135,12 @@ const createManualTransaction = async (data) => {
       reference_type: 'manual',
       reference_id: 0,
       description: data.description,
+      transaction_date: data.transaction_date || getBusinessDate(),
+      category: data.category || 'lainnya',
+      payment_method: data.payment_method || null,
+      reference_number: data.reference_number || null,
+      is_cash_movement: true,
+      created_by: data.actor_id || null,
     }, { transaction: t });
 
     await t.commit();
@@ -118,6 +158,8 @@ const updateManualTransaction = async (id, data) => {
     const trx = await FundTransaction.findByPk(id, { transaction: t, lock: t.LOCK.UPDATE });
     if (!trx) throw new Error('Transaksi tidak ditemukan');
     if (trx.reference_type !== 'manual') throw new Error('Hanya transaksi manual yang dapat diubah');
+    const reversal = await FundTransaction.findOne({ where: { reversal_of_id: id }, transaction: t });
+    if (reversal) throw new Error('Transaksi yang sudah dibalik tidak dapat diubah');
 
     const fund = await getFundById(trx.fund_account_id, t);
     
@@ -127,7 +169,24 @@ const updateManualTransaction = async (id, data) => {
 
     const newAmount = data.amount !== undefined ? Number(data.amount) : Number(trx.amount);
     const newType = data.type || trx.type;
-    const newDescription = data.description || trx.description;
+    const newDescription = data.description ?? trx.description;
+    const rawHistory = typeof trx.edit_history === 'string'
+      ? JSON.parse(trx.edit_history)
+      : trx.edit_history;
+    const editHistory = Array.isArray(rawHistory) ? [...rawHistory] : [];
+    editHistory.push({
+      changed_at: new Date().toISOString(),
+      changed_by: data.actor_id || null,
+      before: {
+        amount: Number(trx.amount),
+        type: trx.type,
+        description: trx.description,
+        transaction_date: trx.transaction_date,
+        category: trx.category,
+        payment_method: trx.payment_method,
+        reference_number: trx.reference_number,
+      },
+    });
 
     let finalBalance = currentBalance;
     if (newType === 'credit') finalBalance += newAmount;
@@ -139,11 +198,17 @@ const updateManualTransaction = async (id, data) => {
     await trx.update({
       amount: newAmount,
       type: newType,
-      description: newDescription
+      description: newDescription,
+      transaction_date: data.transaction_date ?? trx.transaction_date,
+      category: data.category ?? trx.category,
+      payment_method: data.payment_method === undefined ? trx.payment_method : data.payment_method,
+      reference_number: data.reference_number === undefined ? trx.reference_number : data.reference_number,
+      updated_by: data.actor_id || null,
+      edit_history: editHistory,
     }, { transaction: t });
 
     await t.commit();
-    logger.info(`Transaksi manual #${id} diperbarui`, { newAmount, newType });
+    logger.info(`Transaksi manual #${id} diperbarui`, { newAmount, newType, actorId: data.actor_id });
     return trx;
   } catch (error) {
     await t.rollback();
@@ -151,27 +216,49 @@ const updateManualTransaction = async (id, data) => {
   }
 };
 
-const deleteManualTransaction = async (id) => {
+const deleteManualTransaction = async (id, actorId = null, reason = null) => {
   const t = await db.sequelize.transaction();
   try {
     const trx = await FundTransaction.findByPk(id, { transaction: t, lock: t.LOCK.UPDATE });
     if (!trx) throw new Error('Transaksi tidak ditemukan');
     if (trx.reference_type !== 'manual') throw new Error('Hanya transaksi manual yang dapat dihapus');
+    if (trx.reversal_of_id) throw new Error('Transaksi pembalikan tidak dapat dibalik');
+    const existingReversal = await FundTransaction.findOne({
+      where: { reversal_of_id: id },
+      transaction: t,
+    });
+    if (existingReversal) {
+      await t.commit();
+      return existingReversal;
+    }
 
     const fund = await getFundById(trx.fund_account_id, t);
-    
-    let newBalance = Number(fund.balance);
-    if (trx.type === 'credit') newBalance -= Number(trx.amount);
-    else newBalance += Number(trx.amount);
+    const reverseType = trx.type === 'credit' ? 'debit' : 'credit';
+    const newBalance = reverseType === 'debit'
+      ? Number(fund.balance) - Number(trx.amount)
+      : Number(fund.balance) + Number(trx.amount);
 
     if (newBalance < 0) throw new Error('Tidak dapat menghapus transaksi: saldo kas hasil pembalikan akan negatif');
 
     await fund.update({ balance: newBalance }, { transaction: t });
-    await trx.destroy({ transaction: t });
+    const reversal = await FundTransaction.create({
+      fund_account_id: fund.id,
+      amount: trx.amount,
+      type: reverseType,
+      reference_type: 'manual',
+      reference_id: trx.id,
+      description: `Pembalikan transaksi #${trx.id}${reason ? `: ${reason}` : ''}`,
+      transaction_date: getBusinessDate(),
+      category: trx.category || 'lainnya',
+      payment_method: trx.payment_method,
+      is_cash_movement: trx.is_cash_movement,
+      reversal_of_id: trx.id,
+      created_by: actorId,
+    }, { transaction: t });
 
     await t.commit();
-    logger.info(`Transaksi manual #${id} dihapus & saldo dipulihkan`);
-    return true;
+    logger.info(`Transaksi manual #${id} dibalik`, { reversalId: reversal.id, actorId });
+    return reversal;
   } catch (error) {
     await t.rollback();
     throw error;
@@ -190,17 +277,7 @@ const creditFundById = async (
   const newBalance = Number(fund.balance) + Number(amount);
   await fund.update({ balance: newBalance }, { transaction: t });
 
-  await FundTransaction.create(
-    {
-      fund_account_id: fund.id,
-      amount,
-      type: 'credit',
-      reference_type: referenceType,
-      reference_id: referenceId,
-      description,
-    },
-    { transaction: t }
-  );
+  await createFundTransaction(fund, amount, 'credit', referenceType, referenceId, description, t);
 
   logger.info(`Kredit kas [id:${fundAccountId}] +${amount}`, { referenceType, referenceId });
   return fund;
@@ -213,20 +290,80 @@ const getFundsSummary = async () => {
 };
 
 const getFundTransactions = async (fundAccountId, page = 1, limit = 20) => {
-  const offset = (page - 1) * limit;
+  const safePage = Math.max(1, Number(page) || 1);
+  const safeLimit = Math.min(100, Math.max(1, Number(limit) || 20));
+  const offset = (safePage - 1) * safeLimit;
   const fund = await getFundById(fundAccountId);
   const { count, rows } = await FundTransaction.findAndCountAll({
     where: { fund_account_id: fundAccountId },
-    order: [['createdAt', 'DESC']],
-    limit,
+    order: [['transaction_date', 'DESC'], ['id', 'DESC']],
+    limit: safeLimit,
     offset,
   });
   return {
     fund,
     transactions: rows,
     total: count,
-    page,
-    totalPages: Math.ceil(count / limit),
+    page: safePage,
+    totalPages: Math.ceil(count / safeLimit),
+  };
+};
+
+const getTransactions = async (filters = {}) => {
+  const page = filters.page || 1;
+  const limit = Math.min(100, filters.limit || 20);
+  const where = {};
+
+  if (filters.from || filters.to) {
+    where.transaction_date = {};
+    if (filters.from) where.transaction_date[Op.gte] = filters.from;
+    if (filters.to) where.transaction_date[Op.lte] = filters.to;
+  }
+  if (filters.fund_account_id) where.fund_account_id = filters.fund_account_id;
+  if (filters.type) where.type = filters.type;
+  if (filters.category) where.category = filters.category;
+  if (filters.q) {
+    const query = filters.q.replace(/[\\%_]/g, '\\$&');
+    where[Op.or] = [
+      { description: { [Op.like]: `%${query}%` } },
+      { reference_number: { [Op.like]: `%${query}%` } },
+    ];
+  }
+
+  const { count, rows } = await FundTransaction.findAndCountAll({
+    where,
+    include: [{ model: FundAccount, as: 'fundAccount', attributes: ['id', 'name', 'fund_type'] }],
+    order: [['transaction_date', 'DESC'], ['id', 'DESC']],
+    limit,
+    offset: (page - 1) * limit,
+  });
+  return { transactions: rows, total: count, page, limit, totalPages: Math.ceil(count / limit) };
+};
+
+const getCashFlowSummary = async ({ from, to }) => {
+  const rows = await db.sequelize.query(
+    `SELECT COALESCE(category, 'lainnya') AS category,
+      SUM(CASE WHEN type = 'credit' THEN amount ELSE 0 END) AS cash_in,
+      SUM(CASE WHEN type = 'debit' THEN amount ELSE 0 END) AS cash_out
+     FROM FundTransactions
+     WHERE is_cash_movement = 1 AND transaction_date >= :from AND transaction_date <= :to
+     GROUP BY COALESCE(category, 'lainnya')
+     ORDER BY category`,
+    { replacements: { from, to }, type: QueryTypes.SELECT }
+  );
+  const byCategory = rows.map((row) => {
+    const cashIn = Number(row.cash_in || 0);
+    const cashOut = Number(row.cash_out || 0);
+    return { category: row.category, cash_in: cashIn, cash_out: cashOut, net: cashIn - cashOut };
+  });
+  const cashIn = byCategory.reduce((sum, row) => sum + row.cash_in, 0);
+  const cashOut = byCategory.reduce((sum, row) => sum + row.cash_out, 0);
+  return {
+    period: { from, to },
+    cash_in: cashIn,
+    cash_out: cashOut,
+    net_cash_flow: cashIn - cashOut,
+    by_category: byCategory,
   };
 };
 
@@ -242,4 +379,6 @@ module.exports = {
   creditFundById,
   getFundsSummary,
   getFundTransactions,
+  getTransactions,
+  getCashFlowSummary,
 };
