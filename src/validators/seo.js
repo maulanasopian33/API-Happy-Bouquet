@@ -19,6 +19,10 @@ const profile = z.object({
   maps:text(1000).refine(https).optional(), areas:z.array(text(100)).max(50).optional(),
   days:z.array(z.enum(['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'])).max(7).optional(),
   opens:time.optional(), closes:time.optional(),
+  schedule:z.array(z.object({
+    day:z.enum(['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday']),
+    opens:time, closes:time,
+  }).refine(s=>s.opens < s.closes)).max(7).refine(rows=>new Set(rows.map(r=>r.day)).size===rows.length).optional(),
 }).refine(p => (p.latitude == null) === (p.longitude == null) &&
   (!p.days?.length || (p.opens && p.closes && p.opens < p.closes)));
 const entry = z.object({

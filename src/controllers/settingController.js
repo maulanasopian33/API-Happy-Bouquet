@@ -2,7 +2,7 @@ const { successResponse, errorResponse, validationErrorResponse } = require('../
 const settingService = require('../services/settingService');
 const { z } = require('zod');
 
-const { json, shipping, payments, delivery } = require('../validators/commerce');
+const { json, shipping, payments, delivery, validDate } = require('../validators/commerce');
 const seo = require('../validators/seo');
 // Zod strip-mode: key di luar skema dibuang otomatis (allowlist ganda di service)
 const settingsSchema = z.object({
@@ -39,6 +39,13 @@ const settingsSchema = z.object({
   store_faqs: z.string().max(50000).optional(),
   about_brand_story: z.string().max(50000).optional(),
   about_values: z.string().max(50000).optional(),
+  page_returns_content:z.string().max(15000).optional(),
+  policy_dates: json(z.object({
+    returns:z.string().refine(validDate).optional(),
+    shipping:z.string().refine(validDate).optional(),
+    terms:z.string().refine(validDate).optional(),
+    privacy:z.string().refine(validDate).optional(),
+  })),
   page_shipping_content: z.string().max(100000).optional(),
   page_terms_content: z.string().max(100000).optional(),
   page_privacy_content: z.string().max(100000).optional(),

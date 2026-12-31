@@ -63,6 +63,15 @@ describe('Store Settings API — GET/PUT /api/settings', () => {
     }
   });
 
+  it('memvalidasi jadwal, zona pickup dan tanggal kebijakan di panel',async () => {
+    const update = body => request(app).put('/api/settings').set('Authorization','Bearer '+adminToken).send(body);
+    const profile = {schedule:[{day:'Monday',opens:'09:00',closes:'17:00'}]};
+    expect((await update({seo_profile:JSON.stringify(profile),policy_dates:JSON.stringify({returns:'2026-12-31'})})).status).toBe(200);
+    expect((await update({policy_dates:JSON.stringify({shipping:'2027-02-31'})})).status).toBe(422);
+    expect((await update({seo_profile:JSON.stringify({latitude:91})})).status).toBe(422);
+    expect((await update({shipping_options:JSON.stringify([{id:1,name:'Toko',cost:10000,pickup:true}])})).status).toBe(422);
+  });
+
   afterAll(async () => {
     await db.sequelize.close();
   });

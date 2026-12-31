@@ -30,8 +30,11 @@ const manage = async (scope, key, method, input, actor) => db.sequelize.transact
     const path = data.canonical_path;
     if (path && path !== '/' && !pages.filter(p => p !== 'home' && !privatePages.includes(p)).includes(path.slice(1))) {
       const [, kind, slug] = path.split('/');
+      const category = kind === 'category' && slug ? await db.Category.findByPk(Number(slug.split('-')[0]) || 0) : null;
+      const categoryPath = category && '/category/' + category.id + '-' + (category.name.toLowerCase()
+        .replace(/[^a-z0-9]+/g,'-').replace(/(^-|-$)/g,'') || 'koleksi');
       const valid = kind === 'products' && await db.Product.count({where:{slug, is_active:true}}) ||
-        kind === 'category' && await db.Category.findByPk(Number(slug.split('-')[0]) || 0);
+        path === categoryPath;
       if (!valid) fail('Gunakan jalur halaman toko yang aktif.');
     }
     await db.SeoEntry.upsert({ ...where, ...data, updated_by:actor }, { transaction });

@@ -5,6 +5,12 @@ const Product = db.Product;
 const ProductCostTemplate = db.ProductCostTemplate;
 
 const seo = require('./seoService');
+const offerPrice = async product => {
+  const record = await Product.findByPk(product.id,{
+    attributes:[[sellingPrice,'amount']], include:[{model:db.Category,as:'category',attributes:[]}], raw:true,
+  });
+  return Number(record.amount);
+};
 const links = async product => {
   const setting = await db.StoreSetting.findOne({where:{key:'seo_canonical_url'}});
   const origin = setting?.value || process.env.STOREFRONT_URL || 'https://happybouquet.web.id';
@@ -88,7 +94,8 @@ const getProductBySlug = async (slug, includeCosts = false, admin = false) => {
   }
 
   const id = /^\d+$/.test(slug) ? Number(slug) : null;
-  let product = await Product.findOne({ where: id ? {id} : {slug}, include });
+  let product = await Product.findOne({ where: {slug}, include });
+  if (!product && id) product = await Product.findByPk(id,{include});
   if (!product && !id) {
     const alias = await db.ProductAlias.findByPk(slug);
     if (alias) product = await Product.findByPk(alias.product_id, {include});
@@ -125,6 +132,7 @@ const createProduct = async (data) => {
     productData.slug = productData.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)+/g, '');
   }
   normalizeOptions(productData);
+  if (!productData.slug || /^\d+$/.test(productData.slug)) productData.slug = 'buket-' + (productData.slug || require('crypto').randomUUID());
   if (await db.ProductAlias.findByPk(productData.slug)) throw new Error('Slug merupakan alamat lama produk lain.');
   const product = await Product.create(productData);
   logger.info('Produk berhasil dibuat', { productId: product.id, name: product.name });
@@ -133,7 +141,7 @@ const createProduct = async (data) => {
     try {
       const { GoogleBusinessService } = require('./googleBusiness.service');
       let summary = product.name;
-      if (product.price) summary += ` — Rp ${new Intl.NumberFormat('id-ID').format(product.price)}`;
+      if (product.price) summary += ` — Rp ${new Intl.NumberFormat('id-ID').format(await offerPrice(product))}`;
       if (product.description) summary += `\n${product.description}`;
       const { ctaUrl, mediaUrl } = await links(product);
       const result = await GoogleBusinessService.createPost(gbp_location, {
@@ -181,7 +189,7 @@ const updateProduct = async (id, data) => {
     try {
       const { GoogleBusinessService } = require('./googleBusiness.service');
       let summary = updated.name;
-      if (updated.price) summary += ` — Rp ${new Intl.NumberFormat('id-ID').format(updated.price)}`;
+      if (updated.price) summary += ` — Rp ${new Intl.NumberFormat('id-ID').format(await offerPrice(updated))}`;
       if (updated.description) summary += `\n${updated.description}`;
       const { ctaUrl, mediaUrl } = await links(updated);
 

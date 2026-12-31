@@ -37,6 +37,7 @@ const ALLOWED_KEYS = [
   'store_faqs',
   'about_brand_story',
   'about_values',
+  'page_returns_content', 'policy_dates',
   'page_shipping_content',
   'page_terms_content',
   'page_privacy_content',
