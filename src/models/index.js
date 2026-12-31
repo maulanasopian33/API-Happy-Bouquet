@@ -43,6 +43,7 @@ const { initAnalyticsLog } = require('./AnalyticsLog');
 const { initMedia } = require('./Media');
 const { initGoogleBusinessSetting } = require('./GoogleBusinessSetting');
 const { initGoogleBusinessProduct } = require('./GoogleBusinessProduct');
+const { initProductReview } = require('./ProductReview');
 const { initSeoEntry } = require('./SeoEntry');
 const { initProductAlias } = require('./ProductAlias');
 const { initPublicOrder } = require('./PublicOrder');
@@ -104,6 +105,9 @@ const Media = initMedia(sequelize);
 const GoogleBusinessSetting = initGoogleBusinessSetting(sequelize);
 const GoogleBusinessProduct = initGoogleBusinessProduct(sequelize);
 const PublicOrder = initPublicOrder(sequelize);
+const ProductReview = initProductReview(sequelize);
+Product.hasMany(ProductReview, { as:'reviews',foreignKey:'product_id',onDelete:'CASCADE' });
+PublicOrder.hasMany(ProductReview, { as:'reviews',foreignKey:'public_order_id',constraints:false });
 const SeoEntry = initSeoEntry(sequelize);
 const ProductAlias = initProductAlias(sequelize);
 Product.hasMany(ProductAlias, {foreignKey:'product_id', as:'aliases', onDelete:'CASCADE'});
@@ -315,6 +319,7 @@ const db = {
   GoogleBusinessSetting,
   GoogleBusinessProduct,
   PublicOrder,
+  ProductReview,
   SeoEntry,
   ProductAlias,
   StoreSetting,

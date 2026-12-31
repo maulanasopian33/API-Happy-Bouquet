@@ -389,3 +389,23 @@ it('mengamankan slot terakhir untuk satu pembeli, membuka kuota setelah batal da
     await create(3);
   } finally { await db.StoreSetting.destroy({where:{key:'delivery_rules'}}); }
 });
+
+it('hanya menerbitkan ulasan terverifikasi setelah moderasi, tanpa identitas pelanggan', async () => {
+  const {order} = await publicOrderService.createPublicOrder(validPayload(),'test-review-123456789');
+  const input = {number:order.order_number,token:order.commerce.token,product_id:product.id,rating:4,comment:'Bunga segar'};
+  const send = body=>request(app).post('/api/reviews').send(body);
+  expect((await send(input)).status).toBe(403);
+  await order.update({status:'completed',payment_status:'paid'});
+  expect((await send({...input,token:'0'.repeat(64)})).status).toBe(403);
+  expect((await send(input)).status).toBe(201);
+  expect((await send(input)).status).toBe(409);
+  const read = async ()=> (await request(app).get('/api/products/slug/'+product.slug)).body.data;
+  expect((await read()).reviews).toEqual([]);
+  const review = await db.ProductReview.findOne({where:{product_id:product.id}});
+  await require('../src/services/reviewService').moderate(review.id,'published',1);
+  const actual = await read();
+  expect(actual.reviews[0].comment).toBe('Bunga segar');
+  expect(actual.reviews[0].public_order_id).toBeUndefined();
+  expect(actual.review_count).toBe(1);
+  expect(Number(actual.rating)).toBe(4);
+});

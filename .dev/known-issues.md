@@ -1,8 +1,12 @@
 # Known Issues & Tech Debt
 
+- [CR-0014] Moderasi ulasan per produk dan transaksi lunas yang selesai. Rating publik dihitung dari persetujuan admin. Sinkronkan catatan invoice 57–58. Uji gabungan pesanan lulus 27 kasus.
+
 - [ ] Laporan arus kas yang baru memakai baris `FundTransactions`; saldo `FundAccounts` adalah bucket alokasi, bukan rekonsiliasi rekening bank. Saldo historis awal/akhir belum tersedia, dan pesanan publik belum seluruhnya tercatat di ledger. Rekonsiliasi dengan rekening dan akuntan sebelum memakai data sebagai bahan final SPT.
 
 - [ ] Fitur persiapan SPT memerlukan migrasi 000005 setelah migrasi ledger, `ENCRYPTION_KEY` produksi 32 karakter, serta backup privat `storage/finance-evidence`. Klasifikasi dan ringkasan bukan penentuan pajak/e-filing; periksa CSV bank dan hasil OCR secara manual.
+
+- [ ] Jalankan migrasi 000006 dan 000007 sebelum rilis agar order_id invoice nullable dan constraint order tidak terduplikasi.
 
 - [CR-0014] Migrasi 000003 sebelum rilis. Filter harga memakai JSON_TABLE MySQL 8. Atur API_PUBLIC_URL untuk foto relatif di Google Business.
 
@@ -34,7 +38,7 @@
 - [ ] TikTok belum terintegrasi API resmi — masih mock, diblokir 403 di production (`bfa43f3`). Perlu integrasi OAuth/publish nyata bila fitur dipakai produksi.
 - [ ] Media Kreator: `jimp` belum diuji di Passenger/shared hosting produksi. Risiko RAM < 256 MB saat render 2048 px; uji setelah deploy dan turunkan batas ukuran bila perlu.
 - [ ] Public order kini menghitung harga/stok dan status DP di API, tetapi pendapatan/COGS pesanan publik belum masuk ke FundTransactions dan biaya produksi. Hubungkan ke pembukuan sebelum laporan kas/profit dipakai untuk keputusan.
-- [ ] Repo panel admin tidak tersedia di workspace ini. Integrasikan tombol pelunasan dengan `PATCH /api/orders/:id/confirm-remaining-payment` dan pastikan identifier order publik `HB-...` tidak dikonversi menjadi angka.
+- [RESOLVED] Repo panel admin tersedia dan mendukung kode order publik `HB-...`, konfirmasi pelunasan, serta invoice publik; invoice order kini mengikuti lifecycle pembayaran.
 - [ ] Verifikasi perubahan checkout belum berjalan lokal karena Node.js tidak aktif dan sandbox memblokir akses NVM; jalankan test suite, build, dan migrasi pada CI/lingkungan yang memiliki Node serta MySQL.
 - [RESOLVED] Mock analytics di `socket.ts` bocor ke production. (Kini produksi baca data nyata Redis, mock hanya dev, commit `878c03a`.)
 - [RESOLVED] Banyak `(req as any)` di controller. (Dihilangkan via `AuthRequest.reseller` + `req.reseller!.id`, commit `9a84a49`.)

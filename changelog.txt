@@ -1,6 +1,13 @@
 LATEST UPDATES - 31 December 2026
 =================================
 
+59. Moderasi ulasan per produk dan transaksi lunas yang selesai. Rating publik dihitung dari persetujuan admin. Sinkronkan catatan invoice 57–58. Uji gabungan pesanan lulus 27 kasus.
+
+Timestamp: 2026-12-31 07:49:44 WIB
+
+LATEST UPDATES - 31 December 2026
+=================================
+
 58. PERBAIKAN SKEMA INVOICE ORDER PUBLIK
     - Kolom `order_id` kini diubah eksplisit menjadi nullable tanpa membuat foreign key ganda; migrasi 000007 memperbaiki skema lama yang sudah tercatat migrated.
     - API selalu mengirim `order_id: null` untuk invoice publik. Uji order publik memastikan relasi tepat ke `public_order_id`.

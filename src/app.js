@@ -171,6 +171,7 @@ app.use('/api/notifications', notificationRoutes);
 app.use('/api/media', mediaRoutes);
 app.use('/api/media-creator', mediaCreatorRoutes);
 app.use('/api/cache', cacheRoutes);
+app.use('/api/reviews', require('./routes/reviewRoutes'));
 app.use('/api/admin/seo', require('./routes/seoRoutes'));
 app.use('/api/settings', settingRoutes);
 app.use('/api/ai', aiRoutes);

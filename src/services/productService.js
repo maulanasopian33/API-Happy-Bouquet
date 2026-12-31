@@ -100,6 +100,7 @@ const getProductBySlug = async (slug, includeCosts = false, admin = false) => {
     attributes:['id','name','slug','price','variants','photo_url','stock','type','preorder_duration'],
   });
   product.setDataValue('related',related);
+  await require('./reviewService').published(product);
   await seo.attach('product',[product]);
   return product;
 };
