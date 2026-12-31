@@ -1,5 +1,7 @@
 # Known Issues & Tech Debt
 
+- [CR-0014] Analitik aktual tanpa nilai contoh dengan sesi anonim, tahapan pembelian, kas bersih dan refund. Uji tanpa trafik menghasilkan nol. Seluruh 210 uji API lulus.
+
 - [CR-0014] Moderasi ulasan per produk dan transaksi lunas yang selesai. Rating publik dihitung dari persetujuan admin. Sinkronkan catatan invoice 57–58. Uji gabungan pesanan lulus 27 kasus.
 
 - [ ] Laporan arus kas yang baru memakai baris `FundTransactions`; saldo `FundAccounts` adalah bucket alokasi, bukan rekonsiliasi rekening bank. Saldo historis awal/akhir belum tersedia, dan pesanan publik belum seluruhnya tercatat di ledger. Rekonsiliasi dengan rekening dan akuntan sebelum memakai data sebagai bahan final SPT.

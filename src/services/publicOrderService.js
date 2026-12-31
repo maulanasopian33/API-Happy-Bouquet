@@ -218,6 +218,8 @@ const createPublicOrder = async (input, idempotencyKey, retries = 2, preview = f
   const data = { channel: 'Web', ...input };
   const fingerprintData = { ...data };
   delete fingerprintData.idempotency_key;
+  delete fingerprintData.analytics_session;
+  delete fingerprintData.quote_version;
   const fingerprint = requestFingerprint(fingerprintData);
   let alreadyCreated = !preview && await getExistingOrder(idempotencyKey, fingerprint);
   if (
@@ -310,6 +312,7 @@ const createPublicOrder = async (input, idempotencyKey, retries = 2, preview = f
           customer_phone: data.customer_phone,
           delivery_address: shipping?.pickup ? 'Ambil di toko' : data.delivery_address || null,
           commerce: {
+            session: data.analytics_session,
             token: crypto.randomBytes(32).toString('hex'), reminders: !!data.reminders,
             recipient: data.recipient, zone: shipping?.zone, pickup: shipping?.pickup,
             promo: data.promo_code ? { code: data.promo_code, discount: discount / 100 } : undefined,

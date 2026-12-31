@@ -51,6 +51,18 @@ describe('Store Settings API — GET/PUT /api/settings', () => {
     expect((await service.getProductBySlug('tes-harga')).slug).toBe('produk-baru');
   });
 
+  it('mengembalikan nol saat tidak ada kunjungan atau pembayaran',async () => {
+    for (const kind of ['traffic','conversion','performance']) {
+      const res = await request(app).get('/api/analytics/'+kind).set('Authorization','Bearer '+adminToken);
+      expect(res.status).toBe(200);
+      if (kind === 'traffic') expect(res.body.data.summary.total_sessions).toBe(0);
+      if (kind === 'conversion') {
+        expect(res.body.data.summary.total_conversions).toBe(0);
+        expect(res.body.data.funnel.every(s=>s.count===0)).toBe(true);
+      }
+    }
+  });
+
   afterAll(async () => {
     await db.sequelize.close();
   });

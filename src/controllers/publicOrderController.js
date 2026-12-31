@@ -18,6 +18,7 @@ const createPublicOrderSchema = z.object({
   delivery_address: z.string().trim().max(500).optional(),
   delivery_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(validDate, 'Tanggal tidak valid').optional(),
   delivery_slot: z.enum(deliverySlots).optional(),
+  analytics_session: z.string().regex(/^hb_sess_[a-z0-9_]{8,80}$/).optional(),
   quote_version: z.string().length(64).optional(),
   recipient: z.object({ name: z.string().trim().min(2).max(100), phone: z.string().regex(/^(?:\+?62|0)8\d{8,11}$/) }).optional(),
   reminders: z.boolean().optional(),
