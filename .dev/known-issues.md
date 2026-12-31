@@ -1,5 +1,7 @@
 # Known Issues & Tech Debt
 
+- [CR-0014] Perintah build memuat aplikasi Express dan menutup koneksi Redis setelah pemeriksaan. Tidak ada dependensi baru.
+
 - [CR-0014] Analitik aktual tanpa nilai contoh dengan sesi anonim, tahapan pembelian, kas bersih dan refund. Uji tanpa trafik menghasilkan nol. Seluruh 210 uji API lulus.
 
 - [CR-0014] Moderasi ulasan per produk dan transaksi lunas yang selesai. Rating publik dihitung dari persetujuan admin. Sinkronkan catatan invoice 57–58. Uji gabungan pesanan lulus 27 kasus.

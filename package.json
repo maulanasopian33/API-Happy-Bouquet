@@ -6,7 +6,7 @@
     "start": "node src/server.js",
     "dev": "nodemon src/server.js",
     "test": "jest --runInBand --forceExit",
-    "build": "echo build-ok"
+    "build": "node -e \"require('./src/app');require('./src/config/redis').disconnect()\""
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",
