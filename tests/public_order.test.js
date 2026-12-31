@@ -429,3 +429,21 @@ it('mengantrekan satu pengingat untuk admin saja, menyimpan biaya produksi dan m
   await publicOrderService.editPublicOrder(yes.order_number,{action:'reminded'},admin.id);
   await expect(publicOrderService.editPublicOrder(no.order_number,{action:'reminded'},admin.id)).rejects.toMatchObject({statusCode:409});
 });
+
+it('menyamakan estimasi, pesanan, DP dan invoice saat memakai promo', async () => {
+  const promo = await db.Promo.create({
+    id:'promo-'+Date.now(), code:'UJIDP'+Date.now(), name:'Uji potongan',type:'percentage',value:10,
+    minOrderAmount:100000,startDate:new Date(Date.now()-60000),endDate:new Date(Date.now()+60000),status:'active',
+  });
+  const payload = validPayload({promo_code:promo.code});
+  const quote = await publicOrderService.quote(payload);
+  expect(quote).toMatchObject({subtotal_price:350000, discount:35000, total_price:330000, amount_due_now:165000});
+  const {order} = await publicOrderService.createPublicOrder({...payload,quote_version:quote.version}, 'promo-invoice-123456');
+  const generate = () => require('../src/services/invoiceService').createInvoice(order.order_number);
+  const invoice = await generate();
+  expect(Number(invoice.total_amount)).toBe(quote.total_price);
+  await publicOrderService.confirmPayment(order.order_number,1);
+  expect((await generate()).payment_status).toBe('partial');
+  await publicOrderService.editPublicOrder(order.order_number,{action:'refund',reason:'Kesepakatan pembeli',restock:true},1);
+  expect((await generate()).payment_status).toBe('refunded');
+});

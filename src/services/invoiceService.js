@@ -221,7 +221,7 @@ const renderInvoicePdf = async (context, invoice, filePath) => {
         tableY += itemHeight;
       }
 
-      if (tableY + 170 > doc.page.height - 40) {
+      if (tableY + 255 > doc.page.height - 40) {
         doc.addPage();
         tableY = 60;
       } else {
@@ -230,20 +230,28 @@ const renderInvoicePdf = async (context, invoice, filePath) => {
       const summaryX = pageWidth - margin - 215;
       const outstanding = Math.max(0, context.total - context.paid);
       const summary = [
+        ...(context.isPublic ? [
+          ['Subtotal barang',Number(context.order.subtotal_price)],
+          ['Ongkir',Number(context.order.shipping_cost)],
+          ['Potongan promo',-Number(context.order.commerce?.promo?.discount || 0) || 0],
+        ] : []),
         ['Total pesanan', context.total],
         ['Sudah dibayar', context.paid],
-        ['Sisa pembayaran', context.status === 'refunded' ? 0 : outstanding],
+        ...(context.status === 'refunded' ? [
+          ['Dana dikembalikan',context.order.commerce?.payments?.find(p=>p.type==='refund')?.amount || 0],
+        ] : []),
+        ['Sisa pembayaran', context.order.status === 'cancelled' ? 0 : outstanding],
       ];
       summary.forEach(([label, amount], index) => {
         const lineY = tableY + index * 23;
-        doc.fillColor(index === 2 ? '#1A1916' : '#57534B')
-          .font(index === 2 ? 'Helvetica-Bold' : 'Helvetica').fontSize(index === 2 ? 10 : 9)
+        doc.fillColor(index === summary.length - 1 ? '#1A1916' : '#57534B')
+          .font(index === summary.length - 1 ? 'Helvetica-Bold' : 'Helvetica').fontSize(index === summary.length - 1 ? 10 : 9)
           .text(label, summaryX, lineY, { width: 112 });
-        doc.fillColor('#1A1916').font('Helvetica-Bold').fontSize(index === 2 ? 10 : 9)
+        doc.fillColor('#1A1916').font('Helvetica-Bold').fontSize(index === summary.length - 1 ? 10 : 9)
           .text(`Rp ${formatIDR(amount)}`, summaryX + 115, lineY, { width: 100, align: 'right' });
       });
 
-      const footerY = Math.min(doc.page.height - 52, tableY + 94);
+      const footerY = Math.min(doc.page.height - 52, tableY + summary.length * 23 + 25);
       doc.moveTo(margin, footerY - 12).lineTo(pageWidth - margin, footerY - 12)
         .strokeColor('#D4AF37').lineWidth(1).stroke();
       doc.fillColor('#57534B').font('Helvetica').fontSize(8)
@@ -291,8 +299,9 @@ const createInvoice = async (orderIdentifier) => {
   const totalChanged = !existingInvoice || Number(existingInvoice.total_amount) !== context.total;
   const statusChanged = !existingInvoice || existingInvoice.payment_status !== context.status;
   const fileMissing = !fs.existsSync(absolutePath);
+  const orderChanged = context.isPublic && !fileMissing && +new Date(context.order.updatedAt) > fs.statSync(absolutePath).mtimeMs;
 
-  if (totalChanged || statusChanged || fileMissing) {
+  if (totalChanged || statusChanged || fileMissing || orderChanged) {
     await renderInvoicePdf(context, {
       invoice_number: invoiceNumber,
       issued_at: issuedAt,

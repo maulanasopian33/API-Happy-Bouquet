@@ -1,5 +1,7 @@
 # Known Issues & Tech Debt
 
+- [CR-0014] Invoice memperlihatkan subtotal, ongkir, promo, jumlah direfund dan saldo. Uji promo 10%, DP serta refund lulus bersama 29 kasus pesanan pada salinan kode Git.
+
 - [CR-0014] Jadwal terpisah per hari, tanggal berlaku kebijakan, URL kategori resmi dan harga Google Business dari pilihan awal. Uji pengaturan dan produk lulus 14 kasus.
 
 - [CR-0014] Simpan estimasi biaya produksi per item, batasi pemberitahuan baru ke admin dan catat antrean pengingat satu jam sebelum kedaluwarsa hanya dengan persetujuan. Tes paralel lulus.
