@@ -74,14 +74,7 @@ const createPublicOrder = async (req, res) => {
       });
 
       try {
-        const { broadcastSSE } = require('../services/notificationService');
-        broadcastSSE(null, 'notification', {
-          body: `Pesanan baru #${order.order_number} (${order.customer_name}) masuk via ${order.channel}!`,
-          order_number: order.order_number,
-          channel: order.channel,
-          customer_name: order.customer_name,
-          total_price: order.total_price,
-        });
+        await require('../services/orderAlerts').alertAdmins(order);
       } catch (notificationError) {
         logger.warn('Gagal broadcast SSE pesanan baru publik:', notificationError.message);
       }

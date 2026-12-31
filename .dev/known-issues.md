@@ -1,5 +1,7 @@
 # Known Issues & Tech Debt
 
+- [CR-0014] Simpan estimasi biaya produksi per item, batasi pemberitahuan baru ke admin dan catat antrean pengingat satu jam sebelum kedaluwarsa hanya dengan persetujuan. Tes paralel lulus.
+
 - [CR-0014] Perintah build memuat aplikasi Express dan menutup koneksi Redis setelah pemeriksaan. Tidak ada dependensi baru.
 
 - [CR-0014] Analitik aktual tanpa nilai contoh dengan sesi anonim, tahapan pembelian, kas bersih dan refund. Uji tanpa trafik menghasilkan nol. Seluruh 210 uji API lulus.

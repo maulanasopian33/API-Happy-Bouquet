@@ -33,6 +33,7 @@ const initPublicOrderWorker = () => {
   cron.schedule('* * * * *', async () => {
     try {
       const expired = await expirePendingOrders();
+      await require('../services/orderAlerts').queueReminders();
       if (expired) logger.info(`Reservasi stok kedaluwarsa dilepas: ${expired} pesanan.`);
     } catch (error) {
       logger.error('Gagal memeriksa reservasi pesanan kedaluwarsa', { error: error.message });

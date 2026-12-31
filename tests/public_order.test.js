@@ -409,3 +409,23 @@ it('hanya menerbitkan ulasan terverifikasi setelah moderasi, tanpa identitas pel
   expect(actual.review_count).toBe(1);
   expect(Number(actual.rating)).toBe(4);
 });
+
+it('mengantrekan satu pengingat untuk admin saja, menyimpan biaya produksi dan menolak tanpa izin', async () => {
+  const {queueReminders} = require('../src/services/orderAlerts');
+  const admin = await db.User.create({name:'Admin',email:'reminder-'+Date.now()+'@example.test',password:'dummy',role:'admin'});
+  await db.ProductCostTemplate.create({product_id:product.id,name:'Kertas',cost_type:'material',amount:2000});
+  const create = async consent => {
+    const {order} = await publicOrderService.createPublicOrder(validPayload({reminders:consent}),'reminder-'+consent+'-123456789');
+    await order.update({reservation_expires_at:new Date(Date.now()+1800000)});
+    return order;
+  };
+  const yes = await create(true), no = await create(false);
+  await Promise.all([queueReminders(),queueReminders()]);
+  const logs = await db.NotificationLog.findAll({where:{user_id:admin.id,template_code:'public_order_reminder'}});
+  expect(logs).toHaveLength(1);
+  expect(logs[0].body).toContain(yes.order_number);
+  expect((await no.reload()).commerce.reminder_queued).toBeUndefined();
+  expect((await orderService.getOrderById(yes.order_number)).costItems[0].total).toBe(2000);
+  await publicOrderService.editPublicOrder(yes.order_number,{action:'reminded'},admin.id);
+  await expect(publicOrderService.editPublicOrder(no.order_number,{action:'reminded'},admin.id)).rejects.toMatchObject({statusCode:409});
+});

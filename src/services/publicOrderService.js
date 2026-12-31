@@ -303,6 +303,12 @@ const createPublicOrder = async (input, idempotencyKey, retries = 2, preview = f
         await products.get(productId).update({ stock: Number(products.get(productId).stock) - quantity }, { transaction });
       }
 
+      const templates = await db.ProductCostTemplate.findAll({
+        where:{product_id:requestedProductIds},transaction,
+        attributes:['product_id','name','cost_type','amount'],raw:true,
+      });
+      const costs = templates.map(t=>({...t,quantity:quantityByProduct.get(t.product_id),
+        total:cents(t.amount)*quantityByProduct.get(t.product_id)/100}));
       const order = await PublicOrder.create(
         {
           order_number: generateOrderNumber(),
@@ -312,6 +318,7 @@ const createPublicOrder = async (input, idempotencyKey, retries = 2, preview = f
           customer_phone: data.customer_phone,
           delivery_address: shipping?.pickup ? 'Ambil di toko' : data.delivery_address || null,
           commerce: {
+            costs,
             session: data.analytics_session,
             token: crypto.randomBytes(32).toString('hex'), reminders: !!data.reminders,
             recipient: data.recipient, zone: shipping?.zone, pickup: shipping?.pickup,
@@ -402,6 +409,14 @@ const editPublicOrder = (number, data, actor) => sequelize.transaction(async tra
     where: { order_number: number }, transaction, lock: transaction.LOCK.UPDATE,
   });
   if (!order) throw new PublicOrderError('Pesanan tidak ditemukan.', 404);
+  if (data.action === 'reminded') {
+    if (!order.commerce?.reminders || order.status !== 'pending_payment' || order.reservation_expires_at <= new Date()) {
+      throw new PublicOrderError('Persetujuan atau reservasi tidak berlaku.',409);
+    }
+    if (order.commerce.reminder_sent) return order;
+    const at = new Date().toISOString();
+    return order.update({commerce:{...order.commerce,reminder_queued:at,reminder_sent:{actor,at}}},{transaction});
+  }
   if (data.action === 'refund') {
     if (!['confirmed', 'in_production'].includes(order.status) || Number(order.paid_amount) <= 0) {
       throw new PublicOrderError('Tidak ada pembayaran aktif yang dapat dikembalikan.', 409);

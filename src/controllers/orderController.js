@@ -119,6 +119,7 @@ const allocateProfit = async (req, res) => {
 const editPublicOrder = async (req, res) => {
   try {
     const data = z.discriminatedUnion('action', [
+      z.object({ action:z.literal('reminded') }),
       z.object({ action: z.literal('refund'), reason: z.string().trim().min(4).max(500), restock: z.boolean() }),
       z.object({ action: z.literal('fulfillment'), delivery_address: z.string().trim().min(2).max(500),
         shipping_cost: z.number().int().min(0).max(1e9), shipping_option_name: z.string().trim().min(1).max(255) }),

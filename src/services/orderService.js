@@ -93,7 +93,8 @@ const publicDetail = (pub) => {
     refund_reason: pub.commerce?.reason,
     promo: pub.commerce?.promo,
     items: rawItems,
-    costItems: [],
+    reminder_sent: pub.commerce?.reminder_sent,
+    costItems: pub.commerce?.costs || [],
   };
 };
 
