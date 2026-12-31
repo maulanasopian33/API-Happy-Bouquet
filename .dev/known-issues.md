@@ -1,5 +1,7 @@
 # Known Issues & Tech Debt
 
+- [CR-0014] Verifikasi staging, konfigurasi bisnis dan izin indeks sebelum rilis. Rincian di docs/audit-2026-12-31/IMPLEMENTASI.md.
+
 - [CR-0014] Invoice memperlihatkan subtotal, ongkir, promo, jumlah direfund dan saldo. Uji promo 10%, DP serta refund lulus bersama 29 kasus pesanan pada salinan kode Git.
 
 - [CR-0014] Jadwal terpisah per hari, tanggal berlaku kebijakan, URL kategori resmi dan harga Google Business dari pilihan awal. Uji pengaturan dan produk lulus 14 kasus.
@@ -28,8 +30,8 @@
 
 - [CR-0014] Tetapkan spesifikasi lintas repo serta kriteria penerimaan checkout, jurnal, SEO, GEO dan pengujian. Catatan CR-0013 sebelumnya tetap dipertahankan.
 
-- [ ] (Audit 2026-12-31) Checkout publik mengalami deadlock pada pengulangan serentak dan ID kurir baru melebihi INTEGER. Daftar admin mengulang order publik, detail panel mengubah nomor HB menjadi NaN, dan aksi pelunasan belum ada. Bukti lama menghalangi pembelian berikutnya.
-- [ ] (Audit 2026-12-31) Samakan harga varian, profil lokasi, canonical, sitemap dan dokumen LLM. Siapkan metadata per halaman dan produk serta hapus angka contoh analitik. Lihat [hasil audit](../docs/audit-2026-12-31/README.md).
+- [RESOLVED] CR-0014 memperbaiki retry, ID kurir, paginasi campuran, detail HB, pelunasan dan checkout kedua.
+- [RESOLVED] CR-0014 menyelaraskan harga, profil, metadata per target, canonical, sitemap, LLM dan analitik. Lihat [hasil implementasi](../docs/audit-2026-12-31/IMPLEMENTASI.md).
 
 - [RESOLVED] (Audit 2026-10-30) File invoice PDF tersimpan di direktori publik dan dapat diakses siapa saja via URL tanpa login. (Dipindahkan ke storage privat storage/invoices/ dan hanya dapat diakses melalui handler terautentikasi GET /api/invoices/:orderId/download).
 - [RESOLVED] (Audit 2026-10-30) Notifikasi realtime sebelumnya menggunakan WebSocket tanpa otentikasi. (Diganti menggunakan Server-Sent Events (SSE) terisolasi per-user di GET /api/notifications/stream; Socket.io analytics kini dilindungi JWT).
@@ -47,9 +49,9 @@
 - [RESOLVED] Detail error validasi hilang karena controller memakai `err.errors` (dihapus di Zod v4). (Diganti `err.issues` + kode `VALIDATION_ERROR` di 14 controller, commit `f20a7b2`.)
 - [ ] TikTok belum terintegrasi API resmi — masih mock, diblokir 403 di production (`bfa43f3`). Perlu integrasi OAuth/publish nyata bila fitur dipakai produksi.
 - [ ] Media Kreator: `jimp` belum diuji di Passenger/shared hosting produksi. Risiko RAM < 256 MB saat render 2048 px; uji setelah deploy dan turunkan batas ukuran bila perlu.
-- [ ] Public order kini menghitung harga/stok dan status DP di API, tetapi pendapatan/COGS pesanan publik belum masuk ke FundTransactions dan biaya produksi. Hubungkan ke pembukuan sebelum laporan kas/profit dipakai untuk keputusan.
+- [ ] Jurnal pembayaran tamu dan refund sudah tersedia. Biaya produksi masih berupa estimasi template. Rekonsiliasi biaya aktual dan transaksi lama sebelum laporan final.
 - [RESOLVED] Repo panel admin tersedia dan mendukung kode order publik `HB-...`, konfirmasi pelunasan, serta invoice publik; invoice order kini mengikuti lifecycle pembayaran.
-- [ ] Verifikasi perubahan checkout belum berjalan lokal karena Node.js tidak aktif dan sandbox memblokir akses NVM; jalankan test suite, build, dan migrasi pada CI/lingkungan yang memiliki Node serta MySQL.
+- [RESOLVED] Build, Jest serial, kedua klien, migrasi MySQL bersih dan checkout lintas repo lulus lokal. Rilis produksi terpisah.
 - [RESOLVED] Mock analytics di `socket.ts` bocor ke production. (Kini produksi baca data nyata Redis, mock hanya dev, commit `878c03a`.)
 - [RESOLVED] Banyak `(req as any)` di controller. (Dihilangkan via `AuthRequest.reseller` + `req.reseller!.id`, commit `9a84a49`.)
 - [RESOLVED] `console.log` sisa di redis/tiktok/encryption. (Diganti logger winston, commit `3e25ec1`.)

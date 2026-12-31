@@ -1,3 +1,5 @@
+> **Pembaruan 31 Desember 2026** · Lihat [implementasi, hasil tes dan urutan rilis](IMPLEMENTASI.md). Temuan di bawah menggambarkan kondisi awal sebelum perbaikan.
+
 # Audit HappyBouquet · 31 Desember 2026
 
 **Rekomendasi rilis — tunda perluasan checkout Web dan promosi berbayar sampai hambatan P0 teratasi.** Pesanan pertama dapat dibuat. Masalah terbesar muncul ketika admin hendak memprosesnya, kurir baru dipilih, permintaan diulang, atau pelanggan kembali berbelanja.
