@@ -1,5 +1,8 @@
 # Known Issues & Tech Debt
 
+- [Terbuka · 1 Januari 2027] Uji produk lokal menemukan stok tertimpa, pelengkap, petunjuk perawatan dan overhead terhapus saat edit, serta kanal terakhir tetap terpasang. Lindungi data di kedua jalur editor dan samakan validasi API.
+- [Terbuka · 1 Januari 2027] Simpan produk dapat membuang perubahan SEO. Canonical dapat mengarah ke produk noindex dan bilah beli menutupi harga di ponsel. Lihat docs/audit-produk-2027-01-01/README.md untuk langkah uji dan prioritas.
+
 - [CR-0014] Verifikasi staging, konfigurasi bisnis dan izin indeks sebelum rilis. Rincian di docs/audit-2026-12-31/IMPLEMENTASI.md.
 
 - [CR-0014] Invoice memperlihatkan subtotal, ongkir, promo, jumlah direfund dan saldo. Uji promo 10%, DP serta refund lulus bersama 29 kasus pesanan pada salinan kode Git.
