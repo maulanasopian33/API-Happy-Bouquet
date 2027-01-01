@@ -3,15 +3,16 @@ const path = require('path');
 const fs = require('fs');
 const Jimp = require('jimp');
 const bcrypt = require('bcryptjs');
+const os = require('os');
+const API_ROOT = fs.mkdtempSync(path.join(os.tmpdir(), 'hb-media-test-'));
+jest.doMock('../src/config/mediaRoot', () => API_ROOT);
 const app = require('../src/app');
 const db = require('../src/models');
 
 // Sync seluruh skema butuh waktu di MySQL lokal; suite ini membuat/menghapus banyak tabel.
 jest.setTimeout(180000);
 
-const API_ROOT = path.resolve(__dirname, '..');
 const MEDIA_DIR = path.join(API_ROOT, 'public', 'uploads', 'media');
-const OUTPUT_DIR = path.join(API_ROOT, 'public', 'uploads', 'media-creator');
 
 describe('Media Creator API', () => {
   let token;
@@ -21,8 +22,6 @@ describe('Media Creator API', () => {
   let plainTemplateId;
   let projectId;
   let firstOutput;
-
-  const cleanupFiles = [];
 
   beforeAll(async () => {
     await db.sequelize.sync({ force: true });
@@ -45,7 +44,6 @@ describe('Media Creator API', () => {
     const logoPath = path.join(MEDIA_DIR, 'media-creator-logo.png');
     await new Jimp(800, 600, 0xff0000ff).writeAsync(sourcePath);
     await new Jimp(100, 50, 0x00ff00ff).writeAsync(logoPath);
-    cleanupFiles.push(sourcePath, logoPath);
 
     sourceMedia = await db.Media.create({
       filename: 'media-creator-source.png',
@@ -65,14 +63,10 @@ describe('Media Creator API', () => {
 
   afterAll(async () => {
     await db.sequelize.close();
-    for (const file of cleanupFiles) {
-      try {
-        await fs.promises.unlink(file);
-      } catch (_) {
-        // sudah tidak ada
-      }
+    if (path.dirname(API_ROOT) !== path.resolve(os.tmpdir()) || !path.basename(API_ROOT).startsWith('hb-media-test-')) {
+      throw new Error('Folder uji tidak sesuai');
     }
-    await fs.promises.rm(OUTPUT_DIR, { recursive: true, force: true });
+    await fs.promises.rm(API_ROOT, { recursive: true, force: true });
   });
 
   // Tambahkan header auth ke request supertest yang sudah dibuat.

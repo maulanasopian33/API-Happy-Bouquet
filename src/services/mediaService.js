@@ -63,7 +63,7 @@ const deleteMedia = async (id) => {
   const media = await Media.findByPk(id);
   if (!media) throw new Error('Media tidak ditemukan');
 
-  const filePath = path.join(__dirname, '../../', media.path);
+  const filePath = path.join(require('../config/mediaRoot'), media.path);
   if (fs.existsSync(filePath)) {
     fs.unlinkSync(filePath);
   }

@@ -2,7 +2,7 @@ const path = require('path');
 const fs = require('fs');
 const Jimp = require('jimp');
 
-const API_ROOT = path.resolve(__dirname, '..', '..');
+const API_ROOT = require('../config/mediaRoot');
 const UPLOAD_ROOT = path.join(API_ROOT, 'public', 'uploads');
 const OUTPUT_ROOT = path.join(UPLOAD_ROOT, 'media-creator');
 const RENDER_TIMEOUT_MS = 30000;
