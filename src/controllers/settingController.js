@@ -22,6 +22,10 @@ const settingsSchema = z.object({
   seo_canonical_url: seo.origin.optional(),
   seo_title_pattern: z.string().max(255).optional(),
   seo_profile: json(seo.profile),
+  seo_merchant: json(z.object({
+    shipping: z.object({cost:z.number().nonnegative(),region:z.string().trim().min(1).max(100),days:z.number().int().positive()}).optional(),
+    returns: z.object({days:z.number().int().positive()}).optional(),
+  })),
   seo_training: z.enum(['allow','disallow']).optional(),
   seo_og_image: seo.image.optional(),
   seo_google_verification: z.string().max(255).optional(),

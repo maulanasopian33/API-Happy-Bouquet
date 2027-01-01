@@ -8,6 +8,7 @@ const adminOnly = authorizeRoles('admin', 'super_admin');
 
 // GET  /api/products          — daftar semua produk
 router.get('/', ctrl.getAllProducts);
+router.get('/seo-check', authenticateToken, adminOnly, ctrl.checkSeo);
 
 // GET  /api/products/slug/:slug — detail produk berdasarkan slug
 router.get('/slug/:slug', ctrl.getProductBySlug);

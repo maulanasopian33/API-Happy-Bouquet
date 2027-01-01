@@ -22,6 +22,9 @@ it('menyimpan semua bagian, menjaga data saat edit sebagian dan mendeteksi stok 
   expect(res.status).toBe(201);
   const product=await read('mawar'), path='/'+product.id;
   expect(product.seo.title).toBe('Buket mawar');
+  expect((await call('get','/seo-check?title=Buket%20mawar')).body.data.duplicate).toBe(true);
+  expect((await call('get','/seo-check?title=Buket%20mawar&exclude='+product.id)).body.data.duplicate).toBe(false);
+  expect((await request(app).get('/api/products/seo-check?title=Mawar')).status).toBe(401);
   await db.Product.update({stock:17},{where:{id:product.id}});
   expect((await call('put',path,{stock:22,expected_stock:20})).status).toBe(409);
   expect((await call('put',path,{revision:product.revision,name:'Buket mawar',variants:{sizes:[]},channelEntries:[]})).status).toBe(200);

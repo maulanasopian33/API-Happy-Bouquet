@@ -211,7 +211,15 @@ const setProductChannels = async (id,channels) => db.sequelize.transaction(async
   return syncChannels(id,channels,transaction);
 });
 
+async function duplicateTitle(title, exclude) {
+  const other = exclude ? {[Op.ne]:exclude} : {[Op.not]:null};
+  const override = await db.SeoEntry.findOne({where:{scope:'product',target_key:other,title},attributes:['target_key']});
+  if (override) return true;
+  return !!await Product.findOne({where:{id:other,name:title},attributes:['id']});
+}
+
 module.exports = {
+  duplicateTitle,
   getAllProducts,
   getProductById,
   getProductBySlug,

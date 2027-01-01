@@ -124,7 +124,17 @@ const setProductChannels = async (req, res) => {
   }
 };
 
+async function checkSeo(req,res) {
+  const input = z.object({title:z.string().trim().min(1).max(255),exclude:z.string().regex(/^\d+$/).optional()}).safeParse(req.query);
+  if (!input.success) return validationErrorResponse(res,input.error,'Periksa judul.',422);
+  try {
+    const duplicate = await productService.duplicateTitle(input.data.title,input.data.exclude);
+    return successResponse(res,'Judul diperiksa',{duplicate});
+  } catch {return errorResponse(res,'Judul belum bisa diperiksa',null,503);}
+}
+
 module.exports = {
+  checkSeo,
   getAllProducts,
   getProductBySlug,
   createProduct,

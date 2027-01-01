@@ -20,7 +20,7 @@ const ALLOWED_KEYS = [
   'seo_meta_description',
   'seo_meta_keywords',
   'seo_canonical_url',
-  'seo_profile', 'seo_training', 'seo_title_pattern',
+  'seo_profile', 'seo_merchant', 'seo_training', 'seo_title_pattern',
   'seo_og_image',
   'seo_google_verification',
   'seo_bing_verification',
