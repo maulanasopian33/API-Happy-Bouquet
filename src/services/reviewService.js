@@ -12,11 +12,15 @@ const submit = async ({ number, token, product_id, rating, comment }) => {
   if (!created) throw new PublicOrderError('Ulasan produk ini sudah diterima.',409);
 };
 const moderate = async (id, state, actor) => {
-  const [count] = await db.ProductReview.update({state, moderated_by:actor},{where:{id}});
-  if (!count) throw new PublicOrderError('Ulasan tidak ditemukan.',404);
+  await db.sequelize.transaction(async transaction=>{
+    const review=await db.ProductReview.findByPk(id,{transaction,lock:transaction.LOCK.UPDATE});
+    if (!review) throw new PublicOrderError('Ulasan tidak ditemukan.',404);
+    await review.update({state,moderated_by:actor},{transaction});
+    await db.Product.update({updatedAt:new Date()},{where:{id:review.product_id},transaction,silent:false});
+  });
 };
-const queue = product_id => db.ProductReview.findAll({
-  where:{product_id},order:[['createdAt','DESC']],limit:100,
+const queue = (product_id,page=1,pending=false) => db.ProductReview.findAll({
+  where:{product_id,...(pending?{state:'pending'}:{})},order:[['id','DESC']],limit:100,offset:(page-1)*100,
 });
 const published = async product => {
   const where = { product_id:product.id, state:'published' };

@@ -1,5 +1,7 @@
 # Known Issues & Tech Debt
 
+- [CR-0016] Transaksi produk, kanal, biaya dan SEO, konflik stok dan revisi, SKU dan stok varian, foto, harga awal, filter admin dan moderasi. Terapkan migrasi 20270101000001 sebelum rilis panel.
+
 - [CR-0016] Isolasi baca, tulis dan pembersihan Media Creator dalam direktori sementara per pengujian. Sebelas pengujian lulus dan berkas lokal terverifikasi tetap utuh.
 
 - [CR-0016] Tetapkan kontrak perubahan produk, perlindungan data dan kriteria penerimaan editor serta SEO.

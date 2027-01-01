@@ -2,33 +2,7 @@ const { successResponse, errorResponse, validationErrorResponse } = require('../
 const productService = require('../services/productService');
 const { z } = require('zod');
 
-const createProductSchema = z.object({
-  name: z.string().min(1, 'Nama produk wajib diisi'),
-  description: z.string().optional(),
-  price: z.number().positive('Harga harus lebih dari 0'),
-  is_active: z.boolean().optional(),
-  category_id: z.number().optional(),
-  type: z.enum(['ready', 'preorder']).optional(),
-  preorder_duration: z.number().optional(),
-  photo_url: z.string().optional(),
-  gallery_urls: z.union([z.array(z.string()), z.string()]).optional(),
-  variants: z.union([z.record(z.string(), z.any()), z.array(z.any()), z.string()]).optional(),
-  specifications: z.union([z.record(z.string(), z.any()), z.string()]).optional(),
-  stock: z.number().optional(),
-  rating: z.number().optional(),
-  review_count: z.number().optional(),
-});
-
-const productChannelSchema = z.array(z.object({
-  channel_id: z.number(),
-  store_url: z.string().optional(),
-})).min(1, 'Minimal 1 order channel');
-
-const costTemplateSchema = z.object({
-  name: z.string().min(1, 'Nama biaya wajib diisi'),
-  cost_type: z.enum(['material', 'labor', 'overhead']),
-  amount: z.number().positive('Jumlah harus lebih dari 0'),
-});
+const {createProductSchema,updateProductSchema,costTemplateSchema,channels:productChannelSchema} = require('../validators/productValidator');
 
 const bulkCostTemplateSchema = z.array(costTemplateSchema).min(1, 'Minimal 1 template biaya');
 
@@ -56,13 +30,15 @@ const getAllProducts = async (req, res) => {
     const filters = req.query.page || req.query.limit ? z.object({
       limit:z.coerce.number().int().min(1).max(100).default(12), page:z.coerce.number().int().min(1).max(100000).default(1),
       q:z.string().trim().max(120).optional(), ids:z.string().regex(/^\d+(,\d+){0,99}$/).optional(),
-      stock:z.enum(['available','ready','preorder']).optional(), sort:z.enum(['name','asc','desc']).optional(),
+      stock:z.enum(['available','ready','preorder','empty']).optional(),
+      type:z.enum(['ready','preorder']).optional(), status:z.enum(['active','inactive']).optional(),
+      sort:z.enum(['name','name_desc','newest','oldest','asc','desc']).optional(),
       min:z.coerce.number().nonnegative().optional(),max:z.coerce.number().nonnegative().optional(),
     }).parse(req.query) : {};
     const categoryId = req.query.category_id ? Number(req.query.category_id) : undefined;
     const includeCosts = canViewCosts(req) && req.query.include_costs === 'true';
     
-    const products = await productService.getAllProducts({ activeOnly, categoryId, includeCosts, ...filters });
+    const products = await productService.getAllProducts({ activeOnly, categoryId, includeCosts, admin:canViewCosts(req), ...filters });
     return successResponse(res, 'Daftar produk berhasil diambil', products);
   } catch (err) {
     if (err.name === 'ZodError') return validationErrorResponse(res,err,'Periksa filter produk',422);
@@ -80,60 +56,24 @@ const getProductBySlug = async (req, res) => {
   }
 };
 
-const parseJsonSafe = (val) => {
-  if (!val) return null;
-  if (typeof val === 'object') return val;
+const save = (create) => async (req,res) => {
   try {
-    return JSON.parse(val);
-  } catch {
-    return val;
-  }
-};
-
-const createProduct = async (req, res) => {
-  try {
-    const data = createProductSchema.parse(req.body);
-    const uploadedPhoto = req.file ? `/public/uploads/products/${req.file.filename}` : undefined;
-    const photo_url = uploadedPhoto || data.photo_url;
-
-    const product = await productService.createProduct({
-      ...data,
-      photo_url,
-      gallery_urls: parseJsonSafe(data.gallery_urls),
-      variants: parseJsonSafe(data.variants),
-      specifications: parseJsonSafe(data.specifications),
-      gbp_post: req.body.gbp_post === 'true' || req.body.gbp_post === true,
-      gbp_location: req.body.gbp_location || null,
-    });
-    return successResponse(res, 'Produk berhasil dibuat', product, 201);
+    const body = {...req.body};
+    if (req.file) body.photo_url = '/public/uploads/products/' + req.file.filename;
+    const data = (create ? createProductSchema : updateProductSchema).parse(body);
+    const product = create ? await productService.createProduct(data,req.user.id)
+      : await productService.updateProduct(z.coerce.number().int().positive().parse(req.params.id),data,req.user.id);
+    return successResponse(res, 'Produk tersimpan', product, create ? 201 : 200);
   } catch (err) {
-    if (err.name === 'ZodError') return validationErrorResponse(res, err, 'Validasi gagal', 422);
-    return errorResponse(res, err.message);
+    if (err.name === 'ZodError') return validationErrorResponse(res,err,'Periksa isian produk.',422);
+    if (err.name === 'SequelizeUniqueConstraintError') return errorResponse(res,'Alamat produk atau SKU sudah digunakan.',null,409);
+    if (err.statusCode) return errorResponse(res,err.message,null,err.statusCode);
+    require('../utils/logger').error('Simpan produk gagal',{message:err.message});
+    return errorResponse(res,'Produk belum tersimpan. Silakan coba lagi.',null,500);
   }
 };
-
-const updateProduct = async (req, res) => {
-  try {
-    const uploadedPhoto = req.file ? `/public/uploads/products/${req.file.filename}` : undefined;
-    const bodyData = { ...req.body };
-    if (uploadedPhoto) bodyData.photo_url = uploadedPhoto;
-
-    if (bodyData.gallery_urls !== undefined) bodyData.gallery_urls = parseJsonSafe(bodyData.gallery_urls);
-    if (bodyData.variants !== undefined) bodyData.variants = parseJsonSafe(bodyData.variants);
-    if (bodyData.specifications !== undefined) bodyData.specifications = parseJsonSafe(bodyData.specifications);
-    if (bodyData.stock !== undefined) bodyData.stock = Number(bodyData.stock);
-    if (bodyData.price !== undefined) bodyData.price = Number(bodyData.price);
-
-    const product = await productService.updateProduct(Number(req.params.id), {
-      ...bodyData,
-      gbp_post: req.body.gbp_post === 'true' || req.body.gbp_post === true,
-      gbp_location: req.body.gbp_location || null,
-    });
-    return successResponse(res, 'Produk berhasil diperbarui', product);
-  } catch (err) {
-    return errorResponse(res, err.message, null, 404);
-  }
-};
+const createProduct = save(true);
+const updateProduct = save(false);
 
 const deleteProduct = async (req, res) => {
   try {
@@ -166,7 +106,7 @@ const bulkAddCostTemplates = async (req, res) => {
 
 const deleteCostTemplate = async (req, res) => {
   try {
-    await productService.deleteCostTemplate(Number(req.params.templateId));
+    await productService.deleteCostTemplate(Number(req.params.templateId),Number(req.params.id));
     return successResponse(res, 'Template biaya berhasil dihapus');
   } catch (err) {
     return errorResponse(res, err.message, null, 404);

@@ -6,6 +6,7 @@ const Category = db.Category;
 const getAllCategories = async () => {
   const rows = await Category.findAll({attributes:{include:[
     [db.Sequelize.literal('(SELECT count(*) FROM Products p WHERE p.category_id = Category.id AND p.is_active = 1)'), 'product_count'],
+    [db.Sequelize.literal('(SELECT count(*) FROM Products p WHERE p.category_id = Category.id AND p.is_active = 1 AND p.stock > 0)'), 'available_count'],
   ]}});
   return require('./seoService').attach('category', rows);
 };

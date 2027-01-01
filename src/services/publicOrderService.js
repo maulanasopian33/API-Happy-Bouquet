@@ -57,26 +57,26 @@ const categoryName = (product) =>
 const getConfiguredVariants = (product) => {
   const raw = storedJson(product.variants, `varian produk ${product.id}`);
   const category = categoryName(product);
-  const flower = category.includes('bunga');
-  const sizeLabel = category.includes('uang')
+  const flower = raw.kind ? raw.kind==='flower' : category.includes('bunga');
+  const sizeLabel = (raw.kind ? raw.kind==='money' : category.includes('uang'))
     ? 'Jumlah slot uang'
-    : /snack|hampers/.test(category)
+    : (raw.kind ? raw.kind==='package' : /snack|hampers/.test(category))
       ? 'Pilihan paket'
       : 'Ukuran buket';
   const sizes = Array.isArray(raw?.sizes)
     ? raw.sizes.flatMap((size) => {
         const title = size?.name || size?.label;
-        if (!title || (!flower && /tangkai|mawar/i.test(title))) return [];
+        if (!title || (!raw.kind && !flower && /tangkai|mawar/i.test(title))) return [];
         const details = [flower && size.stems && !/tangkai/i.test(title) && size.stems, size.diameter].filter(Boolean);
         const modifier = cents(size.priceModifier ?? 0);
-        if (cents(product.price) + modifier < 0) return [];
+        if (cents(product.price) + modifier <= 0) return [];
         return [{ id: size.id && String(size.id), name: [title, ...details].join(' • '), modifier }];
       })
     : [];
   const wrappings = Array.isArray(raw?.wrappings) ? raw.wrappings.filter((item) => item?.name) : [];
   const addons = Array.isArray(raw?.addons)
     ? raw.addons
-        .filter((item) => item?.name && Number(item.price) >= 0)
+        .filter((item) => item?.name && item.active!==false && Number(item.price) >= 0)
         .map((item) => ({ id: item.id && String(item.id), name: item.name, price: cents(item.price) }))
     : [];
 
@@ -122,10 +122,26 @@ const priceItem = (product, item) => {
     qty: item.qty,
     price: unitCents / 100,
     variants,
-    option_ids: ids,
+    option_ids: size?.id ? {...ids,size:size.id} : ids,
     greeting: item.greeting || null,
   };
 };
+
+function stockChange(product, items, direction) {
+  const rows=items.filter(i=>i.product_id===product.id);
+  const change={stock:Number(product.stock)+direction*rows.reduce((sum,i)=>sum+i.qty,0)};
+  if (!product.variants?.individual) return change;
+  const options=structuredClone(product.variants);
+  for (const item of rows) {
+    const size=options.sizes.find(s=>s.id===item.option_ids?.size);
+    if (!size || size.stock+direction*item.qty<0) {
+      throw new PublicOrderError('Stok ukuran '+product.name+' tidak mencukupi atau ukuran berubah.',409);
+    }
+    size.stock+=direction*item.qty;
+  }
+  change.variants=options;
+  return change;
+}
 
 const getShippingOption = async (id, transaction) => {
   if (!id) throw new PublicOrderError('Pilih opsi pengiriman yang tersedia.', 422);
@@ -280,6 +296,7 @@ const createPublicOrder = async (input, idempotencyKey, retries = 2, preview = f
       const payment = data.channel === 'Web' ? await getPaymentMethod(data.payment_method_id, transaction) : null;
       await validateDelivery(data, [...products.values()], shipping, transaction, preview);
       const pricedItems = data.items.map((item) => priceItem(products.get(item.product_id), item));
+      const adjustments = requestedProductIds.map(id=>[products.get(id),stockChange(products.get(id),pricedItems,-1)]);
       const subtotalCents = pricedItems.reduce((sum, item) => sum + cents(item.price) * item.qty, 0);
       const shippingCents = shipping ? cents(shipping.cost) : 0;
       const discount = await discountFor(data.promo_code, subtotalCents, transaction);
@@ -299,9 +316,7 @@ const createPublicOrder = async (input, idempotencyKey, retries = 2, preview = f
         throw new PublicOrderError('Harga berubah. Periksa kembali ringkasan sebelum menyetujui.', 409);
       }
 
-      for (const [productId, quantity] of quantityByProduct) {
-        await products.get(productId).update({ stock: Number(products.get(productId).stock) - quantity }, { transaction });
-      }
+      for (const [product,change] of adjustments) await product.update(change,{transaction});
 
       const templates = await db.ProductCostTemplate.findAll({
         where:{product_id:requestedProductIds},transaction,
@@ -368,10 +383,10 @@ const restoreOrderStock = async (order, transaction) => {
     }
     quantities.set(item.product_id, (quantities.get(item.product_id) || 0) + item.qty);
   }
-  for (const [productId, quantity] of [...quantities.entries()].sort((a, b) => a[0] - b[0])) {
+  for (const [productId] of [...quantities.entries()].sort((a, b) => a[0] - b[0])) {
     const product = await Product.findByPk(productId, { transaction, lock: transaction.LOCK.UPDATE });
     if (!product) throw new PublicOrderError('Produk pesanan tidak ditemukan; stok belum dapat dikembalikan.', 409);
-    await product.update({ stock: Number(product.stock) + quantity }, { transaction });
+    await product.update(stockChange(product,parseItems(order),1),{transaction});
   }
 };
 

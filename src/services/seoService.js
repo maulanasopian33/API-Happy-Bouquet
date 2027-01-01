@@ -10,14 +10,33 @@ const list = async (scope, keys) => {
 };
 const attach = async (scope, rows) => {
   const entries = await list(scope, rows.map(row => row.id));
-  for (const row of rows) row.setDataValue('seo', entries[row.id] || null);
+  for (const row of rows) {
+    const data = entries[row.id];
+    if (scope==='product' && data) data.canonical_path='';
+    row.setDataValue('seo', data || null);
+  }
   return rows;
+};
+const saveProductSeo = async (product,input,actor,transaction) => {
+  const where = {scope:'product',target_key:String(product.id)};
+  if (input == null) return db.SeoEntry.destroy({where,transaction});
+  const data = entry.parse(input);
+  if (data.canonical_path && data.canonical_path !== '/products/' + product.slug) {
+    fail('Alamat utama harus sama dengan alamat produk ini. Kosongkan agar otomatis.');
+  }
+  // URL sendiri mengikuti perubahan slug, termasuk pada entri lama.
+  await db.SeoEntry.upsert({...where,...data,canonical_path:'',updated_by:actor},{transaction});
 };
 const manage = async (scope, key, method, input, actor) => db.sequelize.transaction(async transaction => {
   const where = { scope, target_key:key };
   const model = scope === 'product' ? db.Product : scope === 'category' ? db.Category : null;
-  if (scope === 'page' ? !pages.includes(key) : !model || !/^[1-9]\d{0,9}$/.test(key) ||
-      !await model.findByPk(key, {transaction, lock:transaction.LOCK.UPDATE})) fail('Target SEO tidak ditemukan.');
+  const target = model && /^[1-9]\d{0,9}$/.test(key) && await model.findByPk(key,{transaction,lock:transaction.LOCK.UPDATE});
+  if (scope === 'page' ? !pages.includes(key) : !target) fail('Target SEO tidak ditemukan.');
+  if (scope === 'product' && method !== 'GET') {
+    await saveProductSeo(target,method==='DELETE' ? null : input,actor,transaction);
+    await target.update({revision:target.revision+1},{transaction});
+    return db.SeoEntry.findOne({where,transaction});
+  }
   if (method === 'DELETE') {
     await db.SeoEntry.destroy({ where, transaction });
     return null;
@@ -33,12 +52,11 @@ const manage = async (scope, key, method, input, actor) => db.sequelize.transact
       const category = kind === 'category' && slug ? await db.Category.findByPk(Number(slug.split('-')[0]) || 0) : null;
       const categoryPath = category && '/category/' + category.id + '-' + (category.name.toLowerCase()
         .replace(/[^a-z0-9]+/g,'-').replace(/(^-|-$)/g,'') || 'koleksi');
-      const valid = kind === 'products' && await db.Product.count({where:{slug, is_active:true}}) ||
-        path === categoryPath;
+      const valid = path === categoryPath;
       if (!valid) fail('Gunakan jalur halaman toko yang aktif.');
     }
     await db.SeoEntry.upsert({ ...where, ...data, updated_by:actor }, { transaction });
   }
   return db.SeoEntry.findOne({ where, transaction });
 });
-module.exports = { list, attach, manage };
+module.exports = { list, attach, manage, saveProductSeo };

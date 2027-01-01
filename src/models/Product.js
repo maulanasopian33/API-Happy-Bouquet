@@ -6,6 +6,9 @@ const initProduct = (sequelize) => {
   Product.init(
     {
       id: { type: DataTypes.INTEGER, autoIncrement: true, primaryKey: true },
+      revision: { type: DataTypes.INTEGER, allowNull:false, defaultValue:0 },
+      sku: { type:DataTypes.STRING(80), unique:true, allowNull:true },
+      image_alts: { type:DataTypes.JSON, allowNull:true },
       name: { type: DataTypes.STRING, allowNull: false },
       slug: { type: DataTypes.STRING, allowNull: false, unique: true },
       description: { type: DataTypes.TEXT, allowNull: true },

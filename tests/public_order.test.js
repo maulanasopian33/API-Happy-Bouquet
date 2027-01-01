@@ -447,3 +447,14 @@ it('menyamakan estimasi, pesanan, DP dan invoice saat memakai promo', async () =
   await publicOrderService.editPublicOrder(order.order_number,{action:'refund',reason:'Kesepakatan pembeli',restock:true},1);
   expect((await generate()).payment_status).toBe('refunded');
 });
+
+it('membatasi, mencadangkan dan mengembalikan stok per ukuran',async()=>{
+  await product.update({variants:{individual:true,sizes:[{id:'s',name:'Kecil',stock:1},{id:'m',name:'Sedang',stock:4}]}});
+  const item={product_id:product.id,qty:1,option_ids:{size:'s'}};
+  await expect(publicOrderService.createPublicOrder(validPayload({items:[item,item]}),'stok-ukuran-tidak-cukup')).rejects.toMatchObject({statusCode:409});
+  const {order}=await publicOrderService.createPublicOrder(validPayload({items:[item]}),'stok-ukuran-reservasi');
+  expect((await product.reload()).variants.sizes[0].stock).toBe(0);
+  await publicOrderService.transitionPublicOrder(order.order_number,'cancelled');
+  expect((await product.reload()).variants.sizes[0].stock).toBe(1);
+  expect(product.stock).toBe(5);
+});

@@ -8,7 +8,7 @@ const input = z.object({
 });
 exports.handle = async (req,res) => {
   try {
-    if (req.method === 'GET') return successResponse(res,'Antrean ulasan',await reviews.queue(id.parse(req.query.product_id)));
+    if (req.method === 'GET') return successResponse(res,'Antrean ulasan',await reviews.queue(id.parse(req.query.product_id),id.parse(req.query.page || '1'),req.query.pending==='true'));
     if (req.method === 'POST') {
       await reviews.submit(input.parse(req.body));
       return successResponse(res,'Ulasan diterima untuk ditinjau.',null,201);

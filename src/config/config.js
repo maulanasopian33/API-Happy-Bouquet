@@ -10,6 +10,7 @@ const config = {
     dialect: 'mysql',
   },
   test: {
+    port: Number(process.env.DB_PORT_TEST || 3306),
     username: process.env.DB_USERNAME || 'root',
     password: process.env.DB_PASSWORD || null,
     database: process.env.DB_NAME_TEST || 'happybouquet_test',
