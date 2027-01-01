@@ -1,5 +1,7 @@
 # Known Issues & Tech Debt
 
+- [CR-0016] Tetapkan kontrak perubahan produk, perlindungan data dan kriteria penerimaan editor serta SEO.
+
 - [Terbuka · 1 Januari 2027] Uji produk lokal menemukan stok tertimpa, pelengkap, petunjuk perawatan dan overhead terhapus saat edit, serta kanal terakhir tetap terpasang. Lindungi data di kedua jalur editor dan samakan validasi API.
 - [Terbuka · 1 Januari 2027] Simpan produk dapat membuang perubahan SEO. Canonical dapat mengarah ke produk noindex dan bilah beli menutupi harga di ponsel. Lihat docs/audit-produk-2027-01-01/README.md untuk langkah uji dan prioritas.
 
