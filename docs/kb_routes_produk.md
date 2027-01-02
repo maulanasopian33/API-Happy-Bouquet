@@ -45,6 +45,14 @@ Authorization: Bearer <your_jwt_token>
 
 ## 2. API UTAMA: PRODUK (`/api/products`)
 
+### Pemeriksaan ketika katalog tidak tampil
+
+1. Buka `GET /api/products?active=true&page=1&limit=12`. Respons 200 berisi `data.rows`, `data.total`, `data.page` dan `data.limit`. Tanpa `page` dan `limit`, daftar ada langsung di `data`. Periksa versi API jika bentuk respons berbeda.
+2. Ambil `slug` dari salah satu baris aktif dan buka `GET /api/products/slug/<slug>`. Respons 404 dapat terjadi untuk produk draf atau slug yang tidak ditemukan.
+3. Bila daftar dan detail sama-sama mengembalikan 503 sedangkan kategori berhasil, periksa koneksi dan status migrasi di database yang dipakai API. Editor membutuhkan `Products.revision`, `Products.sku`, `Products.image_alts`, `ProductCostTemplates.material_id` dan `ProductCostTemplates.quantity`.
+4. Untuk database pengembangan lokal, periksa target di `.env` lalu jalankan `npx sequelize-cli db:migrate:status --env development` dari repo API. Jika hanya `20270101000001-product-editor.js` yang tertunda, jalankan `npx sequelize-cli db:migrate --env development --to 20270101000001-product-editor.js`. Verifikasi status `up` dan ulangi kedua GET. Migrasi ini menambah kolom tanpa membutuhkan reset atau seed ulang.
+5. Jika API sudah 200 tetapi Nuxt lokal mengembalikan 500 dengan pesan esbuild `The service is no longer running`, mulai ulang server pengembangan dari repo storefront dengan `npm run dev` setelah menghentikan proses dev lama. Pastikan `NUXT_API_URL` mengarah ke API yang sama. Periksa halaman `/products` dan `/products/<slug>`, lalu uji pencarian di browser.
+
 ### 2.1 Ambil Semua Produk (Public & Admin)
 Mengambil daftar produk yang tersedia. Secara default, endpoint ini menyembunyikan rincian biaya (`costTemplates`) untuk alasan privasi publik.
 
