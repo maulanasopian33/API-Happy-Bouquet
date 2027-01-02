@@ -25,6 +25,7 @@ const createPublicOrderSchema = z.object({
   promo_code: z.string().trim().min(1).max(64).optional(),
   notes: z.string().max(1000).optional(),
   shipping_option_id: z.number().int().positive().optional(),
+  bank_id: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   payment_method_id: z.string().min(1).max(100).optional(),
   items: z.array(
     z.object({
@@ -171,18 +172,22 @@ const getPublicOrderTracking = async (req, res) => {
     if (!order) return errorResponse(res, 'Pesanan tidak ditemukan', null, 404);
 
     res.set('Cache-Control', 'no-store');
-    const verified = !!order.commerce?.token && req.body?.token === order.commerce.token;
+    const verified = req.method === 'POST' && !!order.commerce?.token && req.body?.token === order.commerce.token;
     if (req.method === 'POST' && !verified) return errorResponse(res, 'Bukti pesanan tidak valid', null, 403);
     const maskedName = order.customer_name.slice(0, 3) + '***';
     const rawItems = typeof order.items === 'string' ? JSON.parse(order.items) : (order.items || []);
-    const publicItems = rawItems.map((item) => ({ name: item.name, qty: item.qty, ...(verified && { product_id: item.product_id }) }));
+    const publicItems = rawItems.map((item) => ({ name: item.name, qty: item.qty, ...(verified && {
+      product_id: item.product_id, price: Number(item.price), variants: item.variants || {},
+    }) }));
     const statusSteps = ['pending_payment', 'confirmed', 'in_production', 'completed'];
     const currentIndex = statusSteps.indexOf(order.status);
 
     return successResponse(res, 'Data pesanan ditemukan', {
       order_number: order.order_number,
-      customer_name: maskedName,
+      customer_name: verified ? order.customer_name : maskedName,
       ...(verified && {
+        ...await publicOrderService.paymentDetails(order),
+        ...await require('../services/invoiceService').getPublicInvoiceReference(order),
         payment_status: order.payment_status, total_price: Number(order.total_price), paid_amount: Number(order.paid_amount),
         shipping_cost: Number(order.shipping_cost), finalized: !!order.commerce.finalized,
         amount_due_now: Number(order.amount_due_now), remaining_amount: Number(order.remaining_amount),
@@ -192,7 +197,7 @@ const getPublicOrderTracking = async (req, res) => {
       channel: order.channel,
       delivery_date: order.delivery_date,
       delivery_slot: order.delivery_slot,
-      expired: order.status === 'cancelled' && order.reservation_expires_at && new Date(order.reservation_expires_at) <= new Date(),
+      expired: ['pending_payment', 'cancelled'].includes(order.status) && !!order.reservation_expires_at && new Date(order.reservation_expires_at) <= new Date(),
       created_at: order.createdAt,
       items: publicItems,
       cancelled: order.status === 'cancelled',
@@ -217,6 +222,7 @@ const quote = async (req, res) => {
   try {
     const data = createPublicOrderSchema.parse(req.body);
     const result = await publicOrderService.quote(data);
+    res.set('Cache-Control', 'no-store');
     return successResponse(res, 'Estimasi harga', result);
   } catch (err) {
     if (err.name === 'ZodError') return validationErrorResponse(res, err, 'Periksa data pembeli dan jadwal', 422);

@@ -238,7 +238,9 @@ const renderInvoicePdf = async (context, invoice, filePath) => {
         ['Total pesanan', context.total],
         ['Sudah dibayar', context.paid],
         ...(context.status === 'refunded' ? [
-          ['Dana dikembalikan',context.order.commerce?.payments?.find(p=>p.type==='refund')?.amount || 0],
+          ['Dana dikembalikan',(context.order.commerce?.payments || [])
+            .filter(payment => payment.type === 'refund')
+            .reduce((sum, payment) => sum + Number(payment.amount || 0), 0)],
         ] : []),
         ['Sisa pembayaran', context.order.status === 'cancelled' ? 0 : outstanding],
       ];
@@ -276,12 +278,28 @@ const renderInvoicePdf = async (context, invoice, filePath) => {
   }
 };
 
+// Nomor web stabil walau panel belum membuat PDF. Hormati nomor terbitan lama.
+function publicInvoiceReference(order, invoice) {
+  return {
+    invoice_number: invoice?.invoice_number || 'INV-' + order.order_number,
+    issued_at: invoice?.issued_at || order.createdAt,
+  };
+}
+
+async function getPublicInvoiceReference(order) {
+  const invoice = await Invoice.findOne({
+    where: { public_order_id: order.id }, attributes: ['invoice_number', 'issued_at'],
+  });
+  return publicInvoiceReference(order, invoice);
+}
+
 const createInvoice = async (orderIdentifier) => {
   const context = await getOrderContext(orderIdentifier);
   const existingInvoice = await Invoice.findOne({ where: context.invoiceWhere });
   const now = new Date();
-  const issuedAt = existingInvoice?.issued_at || now;
-  let invoiceNumber = existingInvoice?.invoice_number;
+  const reference = context.isPublic ? publicInvoiceReference(context.order, existingInvoice) : existingInvoice;
+  const issuedAt = reference?.issued_at || now;
+  let invoiceNumber = reference?.invoice_number;
 
   if (!invoiceNumber) {
     const year = now.getFullYear();
@@ -337,6 +355,7 @@ const getInvoiceByOrderId = createInvoice;
 
 module.exports = {
   createInvoice,
+  getPublicInvoiceReference,
   getInvoiceById,
   getInvoiceByOrderId,
 };

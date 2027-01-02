@@ -1,5 +1,7 @@
 # Known Issues & Tech Debt
 
+- [CR-0025] Validasi rekening pilihan terhadap estimasi dan pembayaran, lalu sertakan tagihan dan referensi invoice pada pelacakan dengan bukti.
+
 - [CR-0025] Rancang pilihan rekening transfer, pembayaran terverifikasi dan invoice pesanan toko.
 
 - [CR-0023] Hormati pilihan ukuran dan tangkai dari panel pada harga katalog dan checkout serta hanya tampilkan kanal aktif pada detail publik.

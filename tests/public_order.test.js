@@ -1,4 +1,5 @@
 const request = require('supertest');
+const jwt = require('jsonwebtoken');
 const app = require('../src/app');
 const db = require('../src/models');
 const publicOrderService = require('../src/services/publicOrderService');
@@ -471,4 +472,128 @@ it('menghitung pilihan toko tanpa menebak isi dari nama kategori', async () => {
   expect(quote.subtotal_price).toBe(390000);
   const catalog = await request(app).get('/api/products?active=true&limit=10&ids=' + product.id + '&min=365000').expect(200);
   expect(catalog.body.data.rows).toHaveLength(1);
+});
+
+it('mengikat rekening aktif pada harga, bukti pembeli dan invoice yang sama dengan panel', async () => {
+  const account = {bank_name:'Bank Uji', account_number:'0012 3405', account_holder:'Toko Uji'};
+  const banks = rows => db.StoreSetting.upsert({key:'store_bank_accounts', value:JSON.stringify(rows)});
+  await banks([account, {...account, account_number:'99999', is_active:false}, {...account, account_holder:''}]);
+  await db.StoreSetting.upsert({key:'payment_methods_config', value:JSON.stringify([
+    {id:'dp_50',name:'Bank Transfer',rate:.5}, {id:'tunai',name:'COD',rate:1,kind:'cod'},
+  ])});
+  const data = validPayload();
+  const estimate = await request(app).post('/api/orders/quote').send(data).expect(200);
+  expect(estimate.headers['cache-control']).toBe('no-store');
+  const {transfer_accounts:accounts,version} = estimate.body.data;
+  expect(accounts).toHaveLength(1);
+  expect(accounts[0]).toMatchObject({...account, account_number:'00123405'});
+  expect((await publicOrderService.quote({...data,payment_method_id:'tunai'})).transfer_accounts).toBeUndefined();
+  await db.StoreSetting.upsert({key:'payment_methods_config', value:JSON.stringify([
+    {id:'dp_50',name:'Bank Transfer',rate:.5}, {id:'tunai',name:'COD',rate:0,kind:'cod'},
+  ])});
+  expect(await publicOrderService.quote({...data,payment_method_id:'tunai'})).toMatchObject({
+    payment_kind:'cod', amount_due_now:0, remaining_amount:365000,
+  });
+  await db.StoreSetting.upsert({key:'payment_methods_config', value:JSON.stringify([
+    {id:'dp_50',name:'Bank Transfer',rate:.5}, {id:'tunai',name:'COD',rate:1,kind:'cod'},
+  ])});
+  await expect(publicOrderService.createPublicOrder(data,'no-selected-bank-1234')).rejects.toMatchObject({statusCode:422});
+  await expect(publicOrderService.createPublicOrder({...data,bank_id:'0'.repeat(64)},'bad-selected-bank-123')).rejects.toMatchObject({statusCode:409});
+  const payload = {...data,bank_id:accounts[0].id,quote_version:version,notes:'Catatan pengiriman bunga'};
+  const response = await request(app).post('/api/orders/public').send(payload).expect(201);
+  const {order_number:number,token} = response.body.data;
+  expect((await db.PublicOrder.findOne({where:{order_number:number}})).notes).toBe('Catatan pengiriman bunga');
+  const url = '/api/orders/track/' + number;
+  const track = async () => (await request(app).post(url).send({token}).expect(200)).body.data;
+  const anonymous = (await request(app).get(url).expect(200)).body.data;
+  expect(anonymous.bank_account).toBeUndefined();
+  expect(anonymous.invoice_number).toBeUndefined();
+  expect(anonymous.customer_name).toContain('***');
+  expect(anonymous.items[0].price).toBeUndefined();
+  await request(app).post(url).send({token:'tidak-cocok'}).expect(403);
+  const result = await track();
+  expect(result).toMatchObject({payable_amount:182500, bank_account:accounts[0], subtotal_price:350000});
+  expect(result.customer_name).toBe('Budi Santoso');
+  expect(result.items[0].price).toBe(350000);
+  const invoice = await require('../src/services/invoiceService').createInvoice(number);
+  expect(result.invoice_number).toBe(invoice.invoice_number);
+  await publicOrderService.confirmPayment(number,1);
+  expect(await track()).toMatchObject({payment_status:'partial',payable_amount:182500,bank_account:accounts[0]});
+  await banks([{...account,account_number:'12345678'}]);
+  expect((await track()).bank_account).toBeUndefined();
+  await expect(publicOrderService.createPublicOrder(payload,'bank-has-changed-123')).rejects.toMatchObject({statusCode:409});
+  await banks([account]);
+  await publicOrderService.confirmRemainingPayment(number,1);
+  const paid = await track();
+  expect(paid.payable_amount).toBe(0);
+  expect(paid.bank_account).toBeUndefined();
+  await banks([]);
+});
+
+it('tidak menawarkan transfer saat reservasi habis atau pesanan dibatalkan',async()=>{
+  const order = {status:'pending_payment', payment_status:'unpaid', amount_due_now:10000,
+    commerce:{payment_kind:'transfer'},channel:'Web',reservation_expires_at:new Date(Date.now()-5000)};
+  for (const status of ['pending_payment','cancelled']) {
+    const data = await publicOrderService.paymentDetails({...order,status});
+    expect(data.payable_amount).toBe(0);
+    expect(data.bank_account).toBeUndefined();
+  }
+});
+
+it('membatasi detail dan konfirmasi pembayaran ke admin serta mencatat aktor secara idempoten', async () => {
+  const { order } = await publicOrderService.createPublicOrder(
+    validPayload({ idempotency_key: 'readiness-auth-1234567890' }),
+    'readiness-auth-1234567890'
+  );
+  const suffix = Date.now();
+  const customer = await db.User.create({
+    name: 'Customer Readiness',
+    email: `customer-readiness-${suffix}@example.test`,
+    password: 'dummy',
+    role: 'customer',
+  });
+  const admin = await db.User.create({
+    name: 'Admin Readiness',
+    email: `admin-readiness-${suffix}@example.test`,
+    password: 'dummy',
+    role: 'admin',
+  });
+  const tokenFor = (user) => jwt.sign({ id: user.id, role: user.role }, process.env.JWT_SECRET, { expiresIn: '1h' });
+  const detailPath = `/api/orders/${order.order_number}`;
+  const confirmPath = `${detailPath}/confirm-payment`;
+
+  await request(app).get(detailPath).expect(401);
+  await request(app).patch(confirmPath)
+    .set('Authorization', `Bearer ${tokenFor(customer)}`)
+    .expect(403);
+
+  const auth = { Authorization: `Bearer ${tokenFor(admin)}` };
+  await request(app).get(detailPath).set(auth).expect(200);
+  await request(app).patch(confirmPath).set(auth).expect(200);
+  await request(app).patch(confirmPath).set(auth).expect(200);
+
+  const detail = await orderService.getOrderById(order.order_number);
+  const paymentEvents = detail.payments.filter((payment) => payment.type === 'dp');
+  expect(paymentEvents).toHaveLength(1);
+  expect(paymentEvents[0]).toMatchObject({ actor: admin.id, amount: Number(order.amount_due_now) });
+  expect(Date.parse(paymentEvents[0].at)).not.toBeNaN();
+});
+
+it('mengirim timestamp server dan jumlah kumulatif refund pada detail admin', async () => {
+  const { order } = await publicOrderService.createPublicOrder(
+    validPayload({ idempotency_key: 'readiness-refund-1234567890' }),
+    'readiness-refund-1234567890'
+  );
+  await publicOrderService.confirmPayment(order.order_number, 12);
+  await publicOrderService.editPublicOrder(order.order_number, {
+    action: 'refund',
+    reason: 'Permintaan pembeli',
+    restock: true,
+  }, 13);
+
+  const detail = await orderService.getOrderById(order.order_number);
+  expect(detail.updatedAt).toBeInstanceOf(Date);
+  expect(detail.refund_amount).toBe(Number(order.amount_due_now));
+  expect(detail.payment_status).toBe('refunded');
+  expect(Number(detail.paid_amount)).toBe(0);
 });

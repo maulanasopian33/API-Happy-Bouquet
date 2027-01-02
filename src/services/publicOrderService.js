@@ -152,18 +152,76 @@ const getShippingOption = async (id, transaction) => {
   return { id, name: option.name, pickup: !!option.pickup, zone: option.zone, cost: cents(option.cost) / 100 };
 };
 
+function paymentKind(method) {
+  if (method.kind) return method.kind;
+  const label = [method.id, method.name].join(' ').replace(/[_-]/g, ' ');
+  if (/\bcod\b|bayar di tempat/i.test(label)) return 'cod';
+  return /transfer|\bbank\b/i.test(label) ? 'transfer' : 'manual';
+}
+
+async function transferAccounts(transaction) {
+  const setting = await db.StoreSetting.findOne({
+    where: { key: 'store_bank_accounts' },
+    ...(transaction && { transaction, lock: transaction.LOCK.SHARE }),
+  });
+  let rows;
+  try { rows = JSON.parse(setting?.value || '[]'); } catch { return []; }
+  if (!Array.isArray(rows)) return [];
+  const accounts = new Map();
+  for (const row of rows) {
+    if (!row || (row.is_active != null && row.is_active !== true)) continue;
+    const bank = {
+      bank_name: typeof row.bank_name === 'string' && row.bank_name.trim(),
+      account_number: typeof row.account_number === 'string' && row.account_number.replace(/[ .-]/g, ''),
+      account_holder: typeof row.account_holder === 'string' && row.account_holder.trim(),
+    };
+    if (!bank.bank_name || !bank.account_holder || !/^\d{5,34}$/.test(bank.account_number)) continue;
+    const id = requestFingerprint(bank);
+    accounts.set(id, { id, ...bank });
+  }
+  return [...accounts.values()];
+}
+
+// Hanya untuk pelacakan dengan bukti. Jangan mengganti rekening pesanan lama secara diam-diam.
+async function paymentDetails(order) {
+  const kind = order.commerce?.payment_kind || paymentKind({ id: order.payment_method_id, name: order.payment_method_name });
+  const pending = order.status === 'pending_payment';
+  const expired = pending && order.reservation_expires_at && +order.reservation_expires_at <= Date.now();
+  const initial = pending && !expired && order.payment_status === 'unpaid';
+  const partial = ['confirmed', 'in_production'].includes(order.status) && order.payment_status === 'partial';
+  const due = initial ? Number(order.amount_due_now) : partial ? Number(order.remaining_amount) : 0;
+  const details = {
+    payment_kind: kind, payment_method_name: order.payment_method_name,
+    payable_amount: due, shipping_option_name: order.shipping_option_name,
+    subtotal_price: Number(order.subtotal_price),
+    refund_amount: (order.commerce?.payments || [])
+      .filter(payment => payment.type === 'refund')
+      .reduce((sum, payment) => sum + Number(payment.amount || 0), 0),
+  };
+  if (kind === 'transfer' && due > 0 && order.channel === 'Web') {
+    const accounts = await transferAccounts();
+    const id = order.commerce?.bank_id;
+    const choices = id ? accounts.filter(a => a.id === id) : [];
+    if (choices.length === 1) details.bank_account = choices[0];
+  }
+  return details;
+}
+
 const getPaymentMethod = async (id, transaction) => {
   if (!id) throw new PublicOrderError('Pilih metode pembayaran yang tersedia.', 422);
   const methods = await getSettingList('payment_methods_config', transaction);
   const method = methods.find((item) => item.id === id && item.is_active !== false);
   if (!method && id === 'full_payment' && methods.length === 0) {
-    return { id, name: 'Pembayaran penuh', rate: 1 };
+    return { id, name: 'Pembayaran penuh', rate: 1, kind: 'manual' };
   }
   const rate = Number(method?.rate);
-  if (!method || !method.name || method.rate == null || !Number.isFinite(rate) || rate <= 0 || rate > 1) {
+  const kind = method && paymentKind(method);
+  if (!method || !method.name || method.rate == null || !Number.isFinite(rate) || rate < 0 || rate > 1 ||
+      (rate === 0 && kind !== 'cod')) {
     throw new PublicOrderError('Metode pembayaran berubah. Muat ulang pilihan dan coba kembali.', 409);
   }
-  return { id: method.id, name: method.name, rate };
+  return { id: method.id, name: method.name, rate, kind,
+    ...(kind === 'transfer' && { accounts: await transferAccounts(transaction) }) };
 };
 
 const earliestDeliveryDate = (days, now = Date.now()) =>
@@ -307,12 +365,19 @@ const createPublicOrder = async (input, idempotencyKey, retries = 2, preview = f
       const amountDueCents = Math.round(totalCents * rate);
       const version = requestFingerprint({ pricedItems, shipping, payment, discount });
       if (preview) return {
+        payment_kind: payment?.kind, transfer_accounts: payment?.accounts,
         version, items: pricedItems, subtotal_price: subtotalCents / 100, discount: discount / 100,
         shipping_cost: shippingCents / 100, total_price: totalCents / 100,
         amount_due_now: amountDueCents / 100, remaining_amount: (totalCents - amountDueCents) / 100,
       };
       if (data.quote_version && data.quote_version !== version) {
         throw new PublicOrderError('Harga berubah. Periksa kembali ringkasan sebelum menyetujui.', 409);
+      }
+
+      const bank = payment?.accounts?.find(account => account.id === data.bank_id);
+      if (data.bank_id && !bank) throw new PublicOrderError('Rekening berubah. Periksa kembali pilihan bank.', 409);
+      if (payment?.kind === 'transfer' && amountDueCents > 0 && !bank) {
+        throw new PublicOrderError('Pilih rekening tujuan yang aktif atau hubungi toko.', 422);
       }
 
       for (const [product,change] of adjustments) await product.update(change,{transaction});
@@ -333,6 +398,7 @@ const createPublicOrder = async (input, idempotencyKey, retries = 2, preview = f
           delivery_address: shipping?.pickup ? 'Ambil di toko' : data.delivery_address || null,
           commerce: {
             costs,
+            payment_kind: payment?.kind, bank_id: bank?.id,
             session: data.analytics_session,
             token: crypto.randomBytes(32).toString('hex'), reminders: !!data.reminders,
             recipient: data.recipient, zone: shipping?.zone, pickup: shipping?.pickup,
@@ -536,6 +602,7 @@ const confirmRemainingPayment = (orderNumber, actor) =>
 
 module.exports = {
   PublicOrderError,
+  paymentDetails,
   editPublicOrder,
   quote: data => createPublicOrder(data, null, 2, true),
   createPublicOrder,

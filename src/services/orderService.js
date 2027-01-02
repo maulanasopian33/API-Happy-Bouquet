@@ -61,6 +61,7 @@ const createOrder = async (data) => {
 
 const publicDetail = (pub) => {
   const rawItems = typeof pub.items === 'string' ? JSON.parse(pub.items) : (pub.items || []);
+  const payments = pub.commerce?.payments || [];
   const isPaid = ['confirmed', 'in_production', 'completed'].includes(pub.status);
   return {
     id: pub.order_number,
@@ -85,11 +86,16 @@ const publicDetail = (pub) => {
     channel: pub.channel || 'Web',
     notes: pub.notes,
     createdAt: pub.createdAt,
+    updatedAt: pub.updatedAt,
     is_public: true,
     recipient: pub.commerce?.recipient,
     reminders: pub.commerce?.reminders,
     finalized: pub.commerce?.finalized,
-    payments: pub.commerce?.payments || [],
+    payments,
+    refund_amount: payments.reduce((sum, payment) => {
+      const amount = Number(payment.amount);
+      return payment.type === 'refund' && Number.isFinite(amount) ? sum + amount : sum;
+    }, 0),
     refund_reason: pub.commerce?.reason,
     promo: pub.commerce?.promo,
     items: rawItems,
