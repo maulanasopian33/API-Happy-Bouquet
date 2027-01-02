@@ -1,5 +1,7 @@
 # Known Issues & Tech Debt
 
+- [CR-0027] Audit trafik, pengukuran performa, konversi, serta integrasi GA4 dan Search Console.
+
 - [CR-0025] Validasi rekening pilihan terhadap estimasi dan pembayaran, lalu sertakan tagihan dan referensi invoice pada pelacakan dengan bukti.
 
 - [CR-0025] Rancang pilihan rekening transfer, pembayaran terverifikasi dan invoice pesanan toko.
