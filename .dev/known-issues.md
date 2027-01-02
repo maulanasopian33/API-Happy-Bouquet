@@ -1,5 +1,7 @@
 # Known Issues & Tech Debt
 
+- [CR-0018] Tetapkan kontrak isi dan tanggal per kebijakan toko.
+
 - [CR-0016] Pulihkan GET daftar dan detail di lingkungan lokal dengan migrasi editor yang tertunda serta restart Nuxt. Dokumentasikan perbedaan respons paginasi dan cara memeriksa 503 API serta 500 esbuild.
 
 - [CR-0016] Cegah penimpaan stok ukuran saat total sama, jaga nominal bahan, periksa data lama dengan SELECT, cari SKU, dan samakan respons publik alamat lama.
