@@ -61,7 +61,8 @@ const getAllSettings = async (admin = false) => {
     } catch { /* Jangan publikasikan konfigurasi rekening yang tidak dapat dibaca. */ }
     settings.store_bank_accounts = JSON.stringify(banks);
   }
-  if (!admin) settings.page_seo = await require('./seoService').list('page');
+  if (admin) settings.policy_templates = policyDefaults;
+  else settings.page_seo = await require('./seoService').list('page');
   return settings;
 };
 

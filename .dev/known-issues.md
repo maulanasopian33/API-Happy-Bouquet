@@ -1,5 +1,7 @@
 # Known Issues & Tech Debt
 
+- [CR-0018] Sediakan contoh tiga kebijakan pada respons admin tanpa mengubah teks toko yang sudah tersimpan.
+
 - [CR-0018] Validasi daftar FAQ dan empat kebijakan, sajikan teks awal dari satu sumber, serta gabungkan tanggal per halaman dalam transaksi.
 
 - [CR-0018] Tetapkan kontrak isi dan tanggal per kebijakan toko.

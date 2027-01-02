@@ -103,6 +103,10 @@ describe('Store Settings API — GET/PUT /api/settings', () => {
     await update({ page_returns_content: '[]', policy_dates: '{"returns":"2027-03-02"}' });
     await update({ page_terms_content: 'Isi lama.' });
     const saved = await read();
+    const admin = await request(app).get('/api/settings/admin').set('Authorization', 'Bearer ' + adminToken).expect(200);
+    expect(saved.policy_templates).toBeUndefined();
+    expect(admin.body.data.policy_templates.page_terms_content).toBe(initial.page_terms_content);
+    expect(admin.body.data.page_terms_content).toBe('Isi lama.');
     expect(saved).toMatchObject({ page_shipping_content: sections, page_returns_content: '[]', page_terms_content: 'Isi lama.' });
     expect(JSON.parse(saved.policy_dates)).toMatchObject({ shipping: '2027-03-01', returns: '2027-03-02' });
     await update({ policy_dates: '{"shipping":null}' });
