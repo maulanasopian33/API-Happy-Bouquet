@@ -2,6 +2,7 @@ const db = require('../models');
 const logger = require('../utils/logger');
 
 const StoreSetting = db.StoreSetting;
+const policyDefaults = require('../constants/policyDefaults');
 
 // Allowlist key kontrak storefront (composables/useStoreSettings.ts).
 // Key di luar daftar ini tidak pernah tampil di respons publik.
@@ -49,6 +50,9 @@ const getAllSettings = async (admin = false) => {
   for (const row of rows) {
     if (ALLOWED_KEYS.includes(row.key)) settings[row.key] = row.value ?? '';
   }
+  for (const [key, content] of Object.entries(policyDefaults)) {
+    if (!settings[key]?.trim()) settings[key] = content;
+  }
   if (!admin && settings.store_bank_accounts) {
     let banks = [];
     try {
@@ -65,10 +69,25 @@ const getAllSettings = async (admin = false) => {
 const upsertSettings = async (data) => {
   const entries = Object.entries(data).filter(([key]) => ALLOWED_KEYS.includes(key));
   if (entries.length > 0) {
-    await StoreSetting.bulkCreate(
-      entries.map(([key, value]) => ({ key, value })),
-      { updateOnDuplicate: ['value'] }
-    );
+    const rows = entries.map(([key, value]) => ({ key, value }));
+    const dates = rows.find(row => row.key === 'policy_dates');
+    const save = transaction => StoreSetting.bulkCreate(rows, { updateOnDuplicate: ['value'], transaction });
+    if (dates) {
+      await db.sequelize.transaction(async transaction => {
+        // Pastikan baris ada dan terkunci juga saat dua halaman pertama kali disimpan bersamaan.
+        await StoreSetting.bulkCreate([{ key: dates.key, value: '{}' }], { updateOnDuplicate: ['key'], transaction });
+        const current = await StoreSetting.findOne({ where: { key: dates.key }, transaction, lock: transaction.LOCK.UPDATE });
+        const merged = JSON.parse(current.value || '{}');
+        for (const [page, date] of Object.entries(JSON.parse(dates.value))) {
+          if (date === null) delete merged[page];
+          else merged[page] = date;
+        }
+        dates.value = JSON.stringify(merged);
+        await save(transaction);
+      });
+    } else {
+      await save();
+    }
     logger.info('Pengaturan toko diperbarui', { keys: entries.map(([key]) => key) });
   }
   return getAllSettings(true);

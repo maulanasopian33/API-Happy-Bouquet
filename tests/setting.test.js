@@ -72,8 +72,43 @@ describe('Store Settings API — GET/PUT /api/settings', () => {
     expect((await update({shipping_options:JSON.stringify([{id:1,name:'Toko',cost:10000,pickup:true}])})).status).toBe(422);
   });
 
+  it('memvalidasi daftar FAQ dan bagian privasi serta menerima teks privasi lama', async () => {
+    const update = body => request(app).put('/api/settings').set('Authorization', 'Bearer ' + adminToken).send(body);
+    const faq = JSON.stringify([{ q: 'Kapan dikirim?', a: 'Mulai besok.' }]);
+    const privacy = JSON.stringify([{ title: 'Data', content: 'Data pesanan dipakai untuk pengiriman.' }]);
+
+    expect((await update({ store_faqs: faq })).status).toBe(200);
+    expect((await update({ store_faqs: '[]' })).status).toBe(200);
+    expect((await update({ store_faqs: '[{"q":" ","a":"Jawaban"}]' })).status).toBe(422);
+    expect((await update({ store_faqs: 'bukan-json' })).status).toBe(422);
+    expect((await update({ page_privacy_content: privacy })).status).toBe(200);
+    expect((await update({ page_privacy_content: 'Kebijakan privasi versi lama.' })).status).toBe(200);
+    expect((await update({ page_privacy_content: '[{"title":"Data","content":" "}]' })).status).toBe(422);
+    expect((await update({ page_privacy_content: '[]' })).status).toBe(200);
+  });
+
   afterAll(async () => {
     await db.sequelize.close();
+  });
+
+  it('menyimpan isi dan tanggal per kebijakan tanpa menimpa halaman lain', async () => {
+    const update = body => request(app).put('/api/settings').set('Authorization', 'Bearer ' + adminToken).send(body).expect(200);
+    const read = async () => (await request(app).get('/api/settings').expect(200)).body.data;
+    const initial = await read();
+    for (const page of ['shipping', 'returns', 'terms']) {
+      expect(JSON.parse(initial['page_' + page + '_content'])[0].content).toBeTruthy();
+    }
+    const sections = JSON.stringify([{ title: 'Kapan?', content: 'Besok.' }, { content: 'Sore.' }]);
+    await update({ page_shipping_content: sections, policy_dates: '{"shipping":"2027-03-01"}' });
+    await update({ page_returns_content: '[]', policy_dates: '{"returns":"2027-03-02"}' });
+    await update({ page_terms_content: 'Isi lama.' });
+    const saved = await read();
+    expect(saved).toMatchObject({ page_shipping_content: sections, page_returns_content: '[]', page_terms_content: 'Isi lama.' });
+    expect(JSON.parse(saved.policy_dates)).toMatchObject({ shipping: '2027-03-01', returns: '2027-03-02' });
+    await update({ policy_dates: '{"shipping":null}' });
+    const dates = JSON.parse((await read()).policy_dates);
+    expect(dates.shipping).toBeUndefined();
+    expect(dates.returns).toBe('2027-03-02');
   });
 
   it('GET publik mengembalikan objek settings tanpa auth', async () => {
