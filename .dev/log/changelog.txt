@@ -1,6 +1,13 @@
 LATEST UPDATES - 2 January 2027
 =================================
 
+81. Simpan mode toko dan pesan, batasi peresmian ke admin, cegah konflik serta hentikan checkout publik saat situs tutup.
+
+Timestamp: 2027-01-02 14:34:06 WIB
+
+LATEST UPDATES - 2 January 2027
+=================================
+
 80. Tentukan status toko, izin peresmian dan kontrak pilihan produk.
 
 Timestamp: 2027-01-02 14:32:52 WIB

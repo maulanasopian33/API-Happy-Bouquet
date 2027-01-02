@@ -1,5 +1,7 @@
 # Known Issues & Tech Debt
 
+- [CR-0023] Simpan mode toko dan pesan, batasi peresmian ke admin, cegah konflik serta hentikan checkout publik saat situs tutup.
+
 - [CR-0023] Tentukan status toko, izin peresmian dan kontrak pilihan produk.
 
 - [CR-0018] Sediakan contoh tiga kebijakan pada respons admin tanpa mengubah teks toko yang sudah tersimpan.

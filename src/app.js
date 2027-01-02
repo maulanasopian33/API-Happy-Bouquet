@@ -174,6 +174,7 @@ app.use('/api/cache', cacheRoutes);
 app.use('/api/reviews', require('./routes/reviewRoutes'));
 app.use('/api/admin/seo', require('./routes/seoRoutes'));
 app.use('/api/settings', settingRoutes);
+app.use('/api/site-status', require('./routes/siteStatusRoutes'));
 app.use('/api/ai', aiRoutes);
 
 // ─── 404 Handler ────────────────────────────────────────────────

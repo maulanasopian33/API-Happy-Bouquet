@@ -2,6 +2,7 @@ const { Router } = require('express');
 const { authenticateToken, authorizeRoles } = require('../middlewares/authMiddleware');
 const ctrl = require('../controllers/orderController');
 const publicCtrl = require('../controllers/publicOrderController');
+const { requireOpen } = require('../controllers/siteStatusController');
 const rateLimit = require('express-rate-limit');
 
 const router = Router();
@@ -33,9 +34,9 @@ const limitManualTracking = (req, res, next) =>
   /^ORD-/.test(req.params.orderNumber) ? manualTrackingLimiter(req, res, next) : next();
 
 // POST /api/orders/public                — pesanan dari web storefront (tanpa auth)
-router.post('/quote', trackingLimiter, publicCtrl.quote);
+router.post('/quote', trackingLimiter, requireOpen, publicCtrl.quote);
 router.post('/track/:orderNumber', trackingLimiter, limitManualTracking, publicCtrl.getPublicOrderTracking);
-router.post('/public', publicOrderLimiter, publicCtrl.createPublicOrder);
+router.post('/public', publicOrderLimiter, requireOpen, publicCtrl.createPublicOrder);
 
 // GET  /api/orders/track/:orderNumber    — cek status pesanan (tanpa auth, data publik)
 router.get('/track/:orderNumber', trackingLimiter, publicCtrl.getPublicOrderTracking);
