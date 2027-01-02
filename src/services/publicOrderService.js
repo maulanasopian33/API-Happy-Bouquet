@@ -57,7 +57,6 @@ const categoryName = (product) =>
 const getConfiguredVariants = (product) => {
   const raw = storedJson(product.variants, `varian produk ${product.id}`);
   const category = categoryName(product);
-  const flower = raw.kind ? raw.kind==='flower' : category.includes('bunga');
   const sizeLabel = (raw.kind ? raw.kind==='money' : category.includes('uang'))
     ? 'Jumlah slot uang'
     : (raw.kind ? raw.kind==='package' : /snack|hampers/.test(category))
@@ -66,8 +65,8 @@ const getConfiguredVariants = (product) => {
   const sizes = Array.isArray(raw?.sizes)
     ? raw.sizes.flatMap((size) => {
         const title = size?.name || size?.label;
-        if (!title || (!raw.kind && !flower && /tangkai|mawar/i.test(title))) return [];
-        const details = [flower && size.stems && !/tangkai/i.test(title) && size.stems, size.diameter].filter(Boolean);
+        if (!title) return [];
+        const details = [size.stems && !/tangkai/i.test(title) && size.stems, size.diameter].filter(Boolean);
         const modifier = cents(size.priceModifier ?? 0);
         if (cents(product.price) + modifier <= 0) return [];
         return [{ id: size.id && String(size.id), name: [title, ...details].join(' • '), modifier }];

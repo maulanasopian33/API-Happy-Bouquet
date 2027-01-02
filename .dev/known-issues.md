@@ -1,5 +1,7 @@
 # Known Issues & Tech Debt
 
+- [CR-0023] Hormati pilihan ukuran dan tangkai dari panel pada harga katalog dan checkout serta hanya tampilkan kanal aktif pada detail publik.
+
 - [CR-0023] Simpan mode toko dan pesan, batasi peresmian ke admin, cegah konflik serta hentikan checkout publik saat situs tutup.
 
 - [CR-0023] Tentukan status toko, izin peresmian dan kontrak pilihan produk.

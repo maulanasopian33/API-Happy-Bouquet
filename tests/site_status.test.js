@@ -16,7 +16,10 @@ beforeAll(async () => {
 beforeEach(async () => {
   await db.StoreSetting.destroy({ where: { key: 'site_status' } });
 });
-afterAll(() => db.sequelize.close());
+afterAll(async () => {
+  await db.StoreSetting.destroy({ where: { key: 'site_status' } });
+  await db.sequelize.close();
+});
 
 it('menolak perubahan tanpa admin, menolak versi lama dan menghentikan checkout saat pemeliharaan', async () => {
   expect((await request(app).get(path)).body.data.mode).toBe('open');

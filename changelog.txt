@@ -1,6 +1,13 @@
 LATEST UPDATES - 2 January 2027
 =================================
 
+82. Hormati pilihan ukuran dan tangkai dari panel pada harga katalog dan checkout serta hanya tampilkan kanal aktif pada detail publik.
+
+Timestamp: 2027-01-02 14:42:56 WIB
+
+LATEST UPDATES - 2 January 2027
+=================================
+
 81. Simpan mode toko dan pesan, batasi peresmian ke admin, cegah konflik serta hentikan checkout publik saat situs tutup.
 
 Timestamp: 2027-01-02 14:34:06 WIB

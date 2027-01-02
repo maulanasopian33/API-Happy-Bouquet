@@ -31,7 +31,6 @@ const sellingPrice = literal(`Product.price + COALESCE((
     delta DECIMAL(15,2) PATH '$.priceModifier' DEFAULT '0' ON EMPTY
   )) AS size
   WHERE COALESCE(NULLIF(size.title,''),size.label,'') <> ''
-    AND (JSON_UNQUOTE(JSON_EXTRACT(Product.variants,'$.kind')) IS NOT NULL OR LOWER(category.name) LIKE '%bunga%' OR LOWER(COALESCE(NULLIF(size.title,''),size.label)) NOT REGEXP 'tangkai|mawar')
     AND size.delta + Product.price > 0 ORDER BY
       IF(JSON_EXTRACT(Product.variants,'$.individual')=true AND Product.stock>0 AND size.remaining=0,1,0),
       size.pos LIMIT 1
@@ -49,6 +48,11 @@ async function attachRatings(rows) {
     row.setDataValue('review_count', Number(byId.get(row.id)?.count || 0));
   }
 }
+const channelInclude = admin => ({
+  model: db.OrderChannel, as: 'orderChannels',
+  ...(admin ? {} : { required: false, where: { is_active: true }, through: { attributes: ['store_url'] } }),
+});
+
 const getAllProducts = async (filters = {}) => {
   const where = {};
   if (filters.activeOnly) where.is_active = true;
@@ -59,7 +63,7 @@ const getAllProducts = async (filters = {}) => {
   const include = [{ model:db.Category, as:'category' }];
   if (!filters.limit) {
     if (filters.includeCosts) include.push({ model: ProductCostTemplate, as: 'costTemplates' });
-    include.push({ model: db.OrderChannel, as:'orderChannels' });
+    include.push(channelInclude(filters.admin));
     const rows = await Product.findAll({where,include,attributes:filters.admin ? undefined : {exclude:hidden}});
     await attachRatings(rows);
     return rows;
@@ -110,7 +114,7 @@ const getProductById = async (id, includeCosts = false) => {
 const getProductBySlug = async (slug, includeCosts = false, admin = false) => {
   const include = [
     { model: db.Category, as: 'category' },
-    { model: db.OrderChannel, as: 'orderChannels' }
+    channelInclude(admin)
   ];
   
   if (includeCosts) {

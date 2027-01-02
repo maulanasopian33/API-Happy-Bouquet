@@ -15,6 +15,7 @@ beforeEach(async () => {
   await db.FundAccount.findOrCreate({ where: { fund_type: 'capital' }, defaults: { name: 'Modal', balance: 0 } });
   await db.Invoice.destroy({ where: {}, truncate: true });
   await db.PublicOrder.destroy({ where: {} });
+  await db.StoreSetting.destroy({ where: { key: 'site_status' } });
   await db.StoreSetting.upsert({
     key: 'shipping_options',
     value: JSON.stringify([{ id: 1, name: 'Kurir standar', cost: 15000, is_active: true }]),
@@ -457,4 +458,17 @@ it('membatasi, mencadangkan dan mengembalikan stok per ukuran',async()=>{
   await publicOrderService.transitionPublicOrder(order.order_number,'cancelled');
   expect((await product.reload()).variants.sizes[0].stock).toBe(1);
   expect(product.stock).toBe(5);
+});
+
+it('menghitung pilihan toko tanpa menebak isi dari nama kategori', async () => {
+  await product.update({ variants: {
+    sizes: [{ id:'s', name:'10 Tangkai Mawar', priceModifier:15000 }],
+    wrappings: [{ id:'w', name:'Merah' }],
+    addons: [{ id:'x', name:'Vas', price:25000 }],
+  } });
+  const items = [{ product_id:product.id, qty:1, option_ids:{ size:'s', wrapping:'w', addons:['x'] } }];
+  const quote = await publicOrderService.quote(validPayload({ items }));
+  expect(quote.subtotal_price).toBe(390000);
+  const catalog = await request(app).get('/api/products?active=true&limit=10&ids=' + product.id + '&min=365000').expect(200);
+  expect(catalog.body.data.rows).toHaveLength(1);
 });

@@ -90,3 +90,15 @@ it('menolak stok ukuran yang kedaluwarsa walaupun stok total sama',async()=>{
   expect(res.status).toBe(200);
   expect(res.body.data.variants.kind).toBeUndefined();
 });
+
+it('menampilkan hanya kanal aktif beserta tautan produk pada detail publik', async () => {
+  const active = await db.OrderChannel.create({ name:'WhatsApp', is_active:true });
+  const disabled = await db.OrderChannel.create({ name:'Tutup', is_active:false });
+  await call('post','',{name:'Pita emas',price:100000,stock:4,is_active:true,channelEntries:[
+    {channel_id:active.id,store_url:'https://wa.me/628111111111'},
+    {channel_id:disabled.id,store_url:'https://example.org/tutup'},
+  ]}).expect(201);
+  const res = await request(app).get('/api/products/slug/pita-emas').expect(200);
+  expect(res.body.data.orderChannels).toMatchObject([{ name:'WhatsApp', ProductOrderChannel:{store_url:'https://wa.me/628111111111'} }]);
+  expect((await read('pita-emas')).orderChannels).toHaveLength(2);
+});
