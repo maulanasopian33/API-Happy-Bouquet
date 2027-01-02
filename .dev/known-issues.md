@@ -1,5 +1,7 @@
 # Known Issues & Tech Debt
 
+- [CR-0016] Cegah penimpaan stok ukuran saat total sama, jaga nominal bahan, periksa data lama dengan SELECT, cari SKU, dan samakan respons publik alamat lama.
+
 - [CR-0016] Pemeriksaan judul produk yang sama khusus admin dan pengaturan opsional tarif kirim serta batas retur yang berlaku di toko.
 
 - [CR-0016] Transaksi produk, kanal, biaya dan SEO, konflik stok dan revisi, SKU dan stok varian, foto, harga awal, filter admin dan moderasi. Terapkan migrasi 20270101000001 sebelum rilis panel.

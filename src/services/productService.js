@@ -72,7 +72,7 @@ const getAllProducts = async (filters = {}) => {
   }
   if (filters.q) {
     const like = { [Op.like]:'%' + filters.q + '%' };
-    where[Op.or] = [{name:like},{description:like},{'$category.name$':like}];
+    where[Op.or] = [{name:like},{sku:like},{description:like},{'$category.name$':like}];
   }
   where[Op.and] = [];
   if (filters.min != null) where[Op.and].push(condition(sellingPrice, Op.gte, filters.min));
@@ -123,7 +123,7 @@ const getProductBySlug = async (slug, includeCosts = false, admin = false) => {
   if (!product && id) product = await Product.findByPk(id,{include,attributes});
   if (!product && !id) {
     const alias = await db.ProductAlias.findByPk(slug);
-    if (alias) product = await Product.findByPk(alias.product_id, {include});
+    if (alias) product = await Product.findByPk(alias.product_id, {include,attributes});
   }
   if (!product || (!admin && !product.is_active)) throw Object.assign(new Error('Produk tidak ditemukan'), {statusCode:404});
   const related = await Product.findAll({

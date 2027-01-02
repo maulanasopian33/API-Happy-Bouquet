@@ -54,3 +54,39 @@ it('menolak harga nol, stok negatif dan durasi kosong serta menerima multipart',
   expect((await call('get','?limit=10&status=inactive&stock=empty')).body.data.total).toBe(1);
   expect((await request(app).get('/api/products?limit=10&status=inactive')).body.data.rows.every(r=>r.is_active)).toBe(true);
 });
+
+it('melindungi data admin di alamat lama dan mempertahankan biaya bahan yang tidak diubah',async()=>{
+  const material=await db.Material.create({name:'Pita',price_per_unit:500,unit:'m',category:'Bahan'});
+  const created=await call('post','',{name:'Kado Lama',price:50000,sku:'HB-LEGACY',is_active:true,
+    costTemplates:[{name:'Pita',amount:1000,cost_type:'material',quantity:2,material_id:material.id}]});
+  expect(created.status).toBe(201);
+  const old=await read('kado-lama');
+  await material.update({price_per_unit:750});
+  expect((await call('put','/'+old.id,{slug:'kado-baru',costTemplates:[
+    old.costTemplates[0],{name:'Jasa',amount:5000,cost_type:'labor'}
+  ]})).status).toBe(200);
+  const item=(await request(app).get('/api/products/slug/kado-lama?include_costs=true')).body.data;
+  expect(item.slug).toBe('kado-baru');
+  for(const key of ['revision','gbp_location','gbp_post_name','costTemplates']) expect(item).not.toHaveProperty(key);
+  expect(Number((await read('kado-baru')).costTemplates.find(c=>c.material_id).amount)).toBe(1000);
+  expect((await call('get','?limit=12&q=HB-LEGACY')).body.data.total).toBe(1);
+});
+
+it('menerbitkan kebijakan yang lengkap saja',async()=>{
+  const update=value=>request(app).put('/api/settings').set('Authorization',auth).send({seo_merchant:JSON.stringify(value)});
+  const policy={shipping:{region:'Bogor',cost:15000,days:2},returns:{days:1}};
+  expect((await update(policy)).status).toBe(200);
+  expect((await update({returns:{days:-1}})).status).toBe(422);
+  expect(JSON.parse((await request(app).get('/api/settings')).body.data.seo_merchant)).toEqual(policy);
+});
+
+it('menolak stok ukuran yang kedaluwarsa walaupun stok total sama',async()=>{
+  const created=await call('post','',{name:'Paket Kado',price:50000,variants:{kind:'package',individual:true,
+    sizes:[{id:'s',name:'Kecil',sku:'KA-S',stock:1},{id:'l',name:'Besar',sku:'KA-L',stock:2}]}});
+  expect(created.status).toBe(201);
+  const path='/'+created.body.data.id;
+  expect((await call('put',path,{variants:{kind:null},expected_sizes:{s:2,l:1},expected_stock:3})).status).toBe(409);
+  const res=await call('put',path,{variants:{kind:null},expected_sizes:{s:1,l:2},expected_stock:3});
+  expect(res.status).toBe(200);
+  expect(res.body.data.variants.kind).toBeUndefined();
+});

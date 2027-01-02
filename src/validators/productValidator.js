@@ -27,7 +27,7 @@ const size = z.object({
   sku, stock:count.optional(), photo_url:photo.optional().nullable(),
 }).passthrough().refine(v=>v.name || v.label,'Isi nama pilihan.');
 const variants = z.object({
-  kind:z.enum(['flower','money','package','other']).optional(),
+  kind:z.enum(['flower','money','package','other']).nullish(),
   individual:z.boolean().optional(),
   sizes:z.array(size).max(100).optional(),
   wrappings:z.array(z.object({id:optionId,name:label,color:z.string().regex(/^#[0-9a-f]{6}$/i).optional()}).passthrough()).max(100).optional(),
@@ -50,7 +50,7 @@ const createProductSchema = z.object({
   name:label.min(3,'Nama produk minimal 3 karakter.'),description:z.string().max(15000).nullish(),
   slug:z.string().trim().max(255).regex(/^(?![0-9]+$)[a-z0-9]+(?:-[a-z0-9]+)*$/,'Gunakan huruf kecil, angka dan tanda hubung.').optional(),
   price:positive, sku, is_active:bool.optional(),category_id:id.nullish(),type:z.enum(['ready','preorder']).optional(),
-  preorder_duration:id.nullish(),stock:count.optional(),expected_stock:count.optional(),revision:count.optional(),
+  preorder_duration:id.nullish(),stock:count.optional(),expected_stock:count.optional(),expected_sizes:z.record(z.string(),count).optional(),revision:count.optional(),
   photo_url:photo.nullish(), gallery_urls:json(z.array(photo).max(40).nullable()).optional(),
   image_alts:json(z.record(photo,z.string().trim().max(255))).optional(),
   variants:json(variants.nullable()).optional(),specifications:json(specifications.nullable()).optional(),

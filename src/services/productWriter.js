@@ -41,7 +41,11 @@ async function syncCosts(product_id, rows, transaction) {
   const existing = await db.ProductCostTemplate.findAll({where:{product_id},transaction,lock:transaction.LOCK.UPDATE});
   const remaining = new Map(existing.map(c=>[c.id,c]));
   for (const {id,...cost} of rows) {
-    if (cost.material_id) {
+    const saved = remaining.get(id);
+    if (cost.material_id && saved?.material_id===cost.material_id && saved.quantity===cost.quantity) {
+      cost.amount = saved.amount;
+      cost.name = saved.name;
+    } else if (cost.material_id) {
       const material = await db.Material.findByPk(cost.material_id,{transaction});
       if (!material) fail('Bahan yang dipilih tidak tersedia.');
       cost.name = material.name + ' x' + cost.quantity;
@@ -64,13 +68,15 @@ async function syncChannels(product_id, rows, transaction) {
 }
 
 async function writeProduct(id,input,actor) {
-  const {gbp_post,gbp_location,revision,expected_stock,costTemplates,channelEntries,seo,...data} = input;
+  const {gbp_post,gbp_location,revision,expected_stock,expected_sizes,costTemplates,channelEntries,seo,...data} = input;
   return db.sequelize.transaction(async transaction=>{
     const current = id ? await db.Product.findByPk(id,{transaction,lock:transaction.LOCK.UPDATE}) : null;
     if (id && !current) fail('Produk tidak ditemukan.',404);
     if (current && revision != null && revision!==current.revision) conflict();
     if (current && expected_stock != null && expected_stock!==current.stock) conflict();
     if (current && data.stock!=null && data.stock!==current.stock && expected_stock==null) conflict();
+    if (current?.variants?.individual && expected_sizes &&
+      current.variants.sizes.some(s=>expected_sizes[s.id]!==s.stock)) conflict();
     if (data.sku==='') data.sku=null;
     if (!current) {
       data.slug ||= data.name.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/(^-|-$)+/g,'');
@@ -94,6 +100,7 @@ async function writeProduct(id,input,actor) {
       if (data.stock != null && data.stock!==current.stock) fail('Atur stok pada masing-masing ukuran.');
     }
     if (current && data.variants && (current.variants?.individual || data.variants.individual) && expected_stock==null) conflict();
+    if (data.variants?.kind===null) delete data.variants.kind;
     normalizeOptions(data,current);
     // Pengembalian stok harus tetap bisa menemukan ID ukuran pesanan yang sudah masuk.
     if (current && Object.hasOwn(data,'variants')) {
